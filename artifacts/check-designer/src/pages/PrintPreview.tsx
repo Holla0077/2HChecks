@@ -360,15 +360,6 @@ function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; check
         {checkData.bankName || "Bank Name"}
       </div>
 
-      {/* ── For (memo) ── */}
-      <Label atX={18} atY={94} color="#888">For</Label>
-      <span style={{
-        position: "absolute", top: top(94), left: left(36), fontSize: "0.52em", color: "#555",
-      }}>
-        {checkData.memoDefault || ""}
-      </span>
-      <Rule fromLeft={34} fromRight={280} atY={88} />
-
       {/* ── Signature ── */}
       <Rule fromLeft={316} fromRight={594} atY={88} />
       <Label atX={344} atY={80} color="#999" size="0.44em">Authorized Signature</Label>

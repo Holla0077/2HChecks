@@ -66,13 +66,14 @@ async function embedFonts(doc: PDFDocument): Promise<Fonts> {
   };
 }
 
-/* ── MICR sanitiser (WinAnsi-safe substitutes) ───────────────────────────── */
-// ⑆ (Transit)  → C:   ⑉ (On-Us) → P:   ⑈ (Amount) → A:
+/* ── MICR sanitiser ───────────────────────────────────────────────────────── */
+// WinAnsi-safe representation matching the IDAutomation MICR E-13B font map:
+//   ⑆ (Transit) → C     ⑉ (On-Us) → D     ⑈ (Amount) → B
 function sanitizeMicr(line: string): string {
   return line
-    .replace(/⑆/g, "C:")
-    .replace(/⑉/g, "P:")
-    .replace(/⑈/g, "A:");
+    .replace(/⑆/g, "C")
+    .replace(/⑉/g, "D")
+    .replace(/⑈/g, "B");
 }
 
 /* ── ABA fractional routing (top-right of check) ────────────────────────── */
@@ -168,13 +169,13 @@ function drawSecurityBg(
       thickness: 0.25, color: rgb(0.88, 0.91, 0.95), opacity: 0.5 });
   }
 
-  /* VOID pantograph — extremely faint */
+  /* VOID pantograph — extremely faint security watermark */
   page.drawText("VOID  VOID  VOID  VOID  VOID  VOID", {
     x: 60, y: slotY + CHECK_H * 0.38,
     size: 32, font: fonts.bold,
     color: rgb(0.82, 0.85, 0.92),
     rotate: degrees(14),
-    opacity: 0.22,
+    opacity: 0.07,
   });
 
   /* Check border */
@@ -355,13 +356,6 @@ async function drawPersonalCheck(
     x: ML, y: slotY + 108,
     size: 9, font: fonts.bold, color: C.inkBlue,
   });
-
-  /* ── For (memo) ── */
-  txt(page, "For", { x: ML, y: slotY + 92, size: 7, font: fonts.reg, color: C.label });
-  if (data.memoDefault) {
-    txt(page, data.memoDefault.slice(0, 28), { x: ML + 22, y: slotY + 92, size: 7.5, font: fonts.reg });
-  }
-  rule(page, ML + 20, 280, slotY + 88);
 
   /* ── Signature ── */
   rule(page, 316, MR, slotY + 88);
