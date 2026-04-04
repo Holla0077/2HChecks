@@ -3,6 +3,23 @@
 @plugin "@tailwindcss/typography";
 @import "@fontsource/share-tech-mono/400.css";
 
+/* MICR E-13B font — served from /fonts/ in the public directory.
+   Character mapping for the Advantage Laser Products / IDAutomation variant:
+     digits 0-9 → 0-9 (standard ASCII)
+     'C'        → Transit symbol  (⑆, separates routing number)
+     'D'        → On-Us symbol    (⑉, wraps check number)
+     'B'        → Dash symbol
+     'A'        → Aux On-Us
+   When the font fails to load (dev/offline), fallback is Share Tech Mono. */
+@font-face {
+  font-family: 'MICR E13B';
+  src: url('/fonts/micr-e13b.ttf') format('truetype'),
+       url('/fonts/GnuMICR.otf')   format('opentype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

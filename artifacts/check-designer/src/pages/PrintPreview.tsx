@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { getSavedOrders, updateOrderStatus, type SavedOrder, CHECK_TEMPLATES } from "@/lib/checkTypes";
 import { generateCheckPdf, downloadPdf } from "@/lib/pdfGenerator";
-import { generateMicrLine, getMicrDisplayLine } from "@/lib/micrGenerator";
+import { generateMicrLine, getMicrFontLine } from "@/lib/micrGenerator";
 import { useToast } from "@/hooks/use-toast";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -126,21 +126,22 @@ function MicrBand({ micrLine }: { micrLine: string }) {
         height: "0.5px", background: "rgba(140,142,148,0.4)",
       }} />
       <Microprint />
-      {/* MICR line — centred, Share Tech Mono; ASCII-safe display substitutes */}
+      {/* MICR line — rendered in the real MICR E-13B font.
+          Character map: C=Transit(⑆)  D=On-Us(⑉)  0-9=digits */}
       <div
         data-testid="text-micr-line"
         style={{
-          position: "absolute", top: top(18), left: 0, right: 0,
+          position: "absolute", top: top(19), left: 0, right: 0,
           textAlign: "center",
-          fontFamily: "'Share Tech Mono', 'Courier New', Courier, monospace",
-          fontSize: "0.82em",
-          letterSpacing: "0.13em",
+          fontFamily: "'MICR E13B', 'Share Tech Mono', 'Courier New', Courier, monospace",
+          fontSize: "0.88em",
+          letterSpacing: "0.16em",
           color: "#0a0a0c",
           lineHeight: 1,
           fontWeight: "normal",
         }}
       >
-        {getMicrDisplayLine(micrLine)}
+        {getMicrFontLine(micrLine)}
       </div>
       <ChemWarn />
     </>
@@ -350,11 +351,10 @@ function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; check
       <Rule fromLeft={18} fromRight={472} atY={137} />
       <Label atX={475} atY={142} color="#777">Dollars</Label>
 
-      {/* ── Bank name — centered in body, between amount words and For/sig ── */}
+      {/* ── Bank name — left-aligned, directly above the "For" line ── */}
       <div style={{
-        position: "absolute", top: top(118), left: 0, right: 0,
-        textAlign: "center",
-        fontWeight: "bold", fontSize: "0.78em", color: "#1a2a1a",
+        position: "absolute", top: top(110), left: left(18),
+        fontWeight: "bold", fontSize: "0.75em", color: "#1a2a1a",
         letterSpacing: "0.01em",
       }}>
         {checkData.bankName || "Bank Name"}

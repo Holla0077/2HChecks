@@ -91,3 +91,22 @@ export function getMicrDisplayLine(line: string): string {
     .replace(/⑉/g, "=")
     .replace(/⑈/g, "#");
 }
+
+/**
+ * Convert MICR line to the character encoding used by the
+ * Advantage Laser Products / IDAutomation MICR E-13B TTF font.
+ *
+ * Font character mapping (confirmed from cmap table):
+ *   'C' = Transit symbol  (⑆)  — surrounds ABA routing number
+ *   'D' = On-Us symbol    (⑉)  — surrounds check serial number
+ *   'B' = Dash symbol           — field separator (rarely used)
+ *   'A' = Aux On-Us symbol
+ *   '0'–'9' = digits as normal
+ */
+export function getMicrFontLine(line: string): string {
+  return line
+    .replace(/⑆/g, "C")
+    .replace(/⑉/g, "D")
+    .replace(/⑈/g, "B")
+    .replace(/\s/g, " ");   // keep spaces as spaces
+}

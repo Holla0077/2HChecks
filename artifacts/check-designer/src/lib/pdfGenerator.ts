@@ -350,11 +350,9 @@ async function drawPersonalCheck(
   rule(page, ML, 470, slotY + 135);
   txt(page, "Dollars", { x: 474, y: slotY + 139, size: 7.5, font: fonts.reg, color: C.label });
 
-  /* ── Bank name — centred in body, between amount words and For/sig ── */
-  const bnStr = data.bankName || "Bank Name";
-  const bnW   = fonts.bold.widthOfTextAtSize(bnStr, 9);
-  txt(page, bnStr, {
-    x: (CHECK_W - bnW) / 2, y: slotY + 116,
+  /* ── Bank name — left-aligned, directly above the "For" field ── */
+  txt(page, data.bankName || "Bank Name", {
+    x: ML, y: slotY + 108,
     size: 9, font: fonts.bold, color: C.inkBlue,
   });
 
