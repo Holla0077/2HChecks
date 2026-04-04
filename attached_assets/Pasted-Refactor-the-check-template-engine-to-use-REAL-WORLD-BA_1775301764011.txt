@@ -1,0 +1,78 @@
+Refactor the check template engine to use REAL-WORLD BANK CHECK DIMENSIONS and professional layout spacing. The current templates look like UI mockups and must be redesigned to match actual check standards.
+
+GLOBAL REQUIREMENTS:
+
+* Use standard US check size: 8.5" x 3.5" (single check)
+* For 3-per-page: stack three 8.5" x 3.5" checks on Letter page
+* Maintain MICR clear band: bottom 0.625 inches must remain unobstructed
+* Use proper margins and alignment zones
+* All elements must be proportionally spaced like real bank checks
+* Replace card-style layout with real check geometry
+
+BUSINESS CHECK LAYOUT RULES:
+
+* Company name top-left
+* Address below company name
+* Check number top-right
+* Date line right side aligned
+* Pay to the order line full width
+* Amount box aligned right
+* Amount in words line below payee
+* Memo line bottom-left
+* Signature line bottom-right
+* Bank name centered above signature
+* MICR line bottom safe zone
+
+CASHIER CHECK LAYOUT RULES:
+
+* Bank name large centered header
+* "Cashier's Check" subtitle
+* Check number top-right
+* Payee line centered width
+* Amount box right aligned
+* Amount words line below
+* Authorized signature bottom-right
+* Security text above MICR band
+* Large spacing between sections
+
+PERSONAL CHECK LAYOUT RULES:
+
+* Name and address top-left
+* Bank name under address
+* Check number top-right
+* Payee line wide
+* Amount box smaller than business check
+* Memo bottom-left
+* Signature bottom-right
+* Balanced whitespace like retail checks
+
+TYPOGRAPHY RULES:
+
+* Use realistic check fonts (serif or OCR style)
+* Reduce bold text
+* Use light lines instead of heavy borders
+* Increase whitespace between sections
+
+SPACING RULES:
+
+* Minimum 0.25" padding from edges
+* Signature line at least 1.25" above MICR
+* Payee line width 60–70% of check width
+* Amount box aligned with payee end
+* Header spacing consistent
+
+MICR RULES:
+
+* Reserve bottom band
+* No design elements in MICR zone
+* Align MICR centered horizontally
+
+OUTPUT REQUIREMENTS:
+
+* Redesign all three templates
+* Update preview thumbnails
+* Update PDF generator coordinates
+* Ensure print output matches real check proportions
+* Maintain modular template system
+
+Do not create decorative UI cards. These must look like real banking checks.
