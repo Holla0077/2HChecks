@@ -350,27 +350,24 @@ async function drawPersonalCheck(
   rule(page, ML, 470, slotY + 135);
   txt(page, "Dollars", { x: 474, y: slotY + 139, size: 7.5, font: fonts.reg, color: C.label });
 
-  /* ── Separator ── */
-  rule(page, ML, MR, slotY + 114, 0.5, rgb(0.80, 0.82, 0.84));
+  /* ── Bank name — centred in body, between amount words and For/sig ── */
+  const bnStr = data.bankName || "Bank Name";
+  const bnW   = fonts.bold.widthOfTextAtSize(bnStr, 9);
+  txt(page, bnStr, {
+    x: (CHECK_W - bnW) / 2, y: slotY + 116,
+    size: 9, font: fonts.bold, color: C.inkBlue,
+  });
 
-  /* ── Memo ── */
-  txt(page, "Memo", { x: ML, y: slotY + 100, size: 7, font: fonts.reg, color: C.label });
+  /* ── For (memo) ── */
+  txt(page, "For", { x: ML, y: slotY + 92, size: 7, font: fonts.reg, color: C.label });
   if (data.memoDefault) {
-    txt(page, data.memoDefault.slice(0, 28), { x: ML + 34, y: slotY + 100, size: 7.5, font: fonts.reg });
+    txt(page, data.memoDefault.slice(0, 28), { x: ML + 22, y: slotY + 92, size: 7.5, font: fonts.reg });
   }
-  rule(page, ML + 32, 280, slotY + 96);
+  rule(page, ML + 20, 280, slotY + 88);
 
   /* ── Signature ── */
-  rule(page, 320, MR, slotY + 96);
-  txt(page, "Authorized Signature", { x: 360, y: slotY + 88, size: 6, font: fonts.reg, color: C.dim });
-
-  /* ── Bank name — centred, above MICR band ── */
-  const bnStr  = data.bankName || "Bank Name";
-  const bnW    = fonts.bold.widthOfTextAtSize(bnStr, 8);
-  txt(page, bnStr, {
-    x: (CHECK_W - bnW) / 2, y: slotY + 76,
-    size: 8, font: fonts.bold, color: C.inkBlue,
-  });
+  rule(page, 316, MR, slotY + 88);
+  txt(page, "Authorized Signature", { x: 344, y: slotY + 80, size: 6, font: fonts.reg, color: C.dim });
 
   drawMicrBand(page, data, checkNumber, slotY, fonts);
 }
@@ -404,91 +401,81 @@ async function drawCashierCheck(
 ) {
   drawSecurityBg(page, slotY, fonts);
 
-  /* ── Bank name — centred, dominant ── */
+  /* ── Warning banner (very top, centred) ── */
+  const warn = "WARNING: THIS DOCUMENT HAS SECURITY FEATURES IN THE PAPER";
+  const warnW = fonts.bold.widthOfTextAtSize(warn, 6);
+  txt(page, warn, {
+    x: (CHECK_W - warnW) / 2, y: slotY + 244,
+    size: 6, font: fonts.bold, color: rgb(0.29, 0.36, 0.48),
+  });
+
+  /* ── Bank name — large, centred header ── */
   const bankName = data.bankName || "First National Bank";
   const bnW = fonts.bold.widthOfTextAtSize(bankName, 14);
   txt(page, bankName, {
-    x: (CHECK_W - bnW) / 2, y: slotY + 222,
+    x: (CHECK_W - bnW) / 2, y: slotY + 226,
     size: 14, font: fonts.bold, color: C.inkBlue,
-  });
-
-  /* ── "CASHIER'S CHECK" subtitle ── */
-  const subtitle = "CASHIER'S CHECK";
-  const subW = fonts.reg.widthOfTextAtSize(subtitle, 8);
-  txt(page, subtitle, {
-    x: (CHECK_W - subW) / 2, y: slotY + 208,
-    size: 8, font: fonts.reg, color: C.label,
   });
 
   /* ── Bank address + FDIC ── */
   if (data.bankAddress) {
     const baW = fonts.reg.widthOfTextAtSize(data.bankAddress, 7);
     txt(page, data.bankAddress, {
-      x: (CHECK_W - baW) / 2, y: slotY + 198, size: 7, font: fonts.reg, color: C.dim,
+      x: (CHECK_W - baW) / 2, y: slotY + 210, size: 7, font: fonts.reg, color: C.dim,
     });
   }
   const fdic = `Member FDIC   ·   ABA ${data.routingNumber || "XXXXXXXXX"}`;
-  const fdicW = fonts.reg.widthOfTextAtSize(fdic, 6.5);
-  txt(page, fdic, { x: (CHECK_W - fdicW) / 2, y: slotY + 190, size: 6.5, font: fonts.reg, color: C.dim });
-
-  /* ── Thin rule below bank header ── */
-  rule(page, ML, MR, slotY + 183, 0.5);
+  const fdicW = fonts.reg.widthOfTextAtSize(fdic, 6);
+  txt(page, fdic, { x: (CHECK_W - fdicW) / 2, y: slotY + 201, size: 6, font: fonts.reg, color: C.dim });
 
   /* ── Check number (top-right) ── */
   const cnStr = "No. " + String(checkNumber).padStart(6, "0");
   const cnW = fonts.bold.widthOfTextAtSize(cnStr, 8.5);
-  txt(page, cnStr, { x: MR - cnW, y: slotY + 222, size: 8.5, font: fonts.bold });
+  txt(page, cnStr, { x: MR - cnW, y: slotY + 226, size: 8.5, font: fonts.bold });
 
-  /* ── Date line ── */
-  txt(page, "Date", { x: ML, y: slotY + 176, size: 7, font: fonts.reg, color: C.label });
-  rule(page, ML + 28, ML + 180, slotY + 172);
+  /* ── Thin rule below bank header ── */
+  rule(page, ML, MR, slotY + 194, 0.5);
 
-  /* ── Payee ── */
-  txt(page, "Pay to the Order of", { x: ML, y: slotY + 158, size: 7.5, font: fonts.reg, color: C.label });
-  rule(page, ML + 106, 475, slotY + 154);
+  /* ── DATE line — right side ── */
+  txt(page, "DATE", { x: MR - 142, y: slotY + 186, size: 7, font: fonts.bold, color: C.label });
+  rule(page, MR - 110, MR, slotY + 181);
+
+  /* ── PAY TO THE ORDER OF (uppercase, two-line stacked) + amount box ── */
+  txt(page, "PAY TO THE", { x: ML, y: slotY + 166, size: 7.5, font: fonts.bold, color: C.black });
+  txt(page, "ORDER OF", { x: ML, y: slotY + 156, size: 7.5, font: fonts.bold, color: C.black });
+  rule(page, ML + 64, 467, slotY + 152);
 
   /* ── Amount box ── */
   page.drawRectangle({
-    x: 477, y: slotY + 147, width: 117, height: 15,
-    borderColor: C.rule, borderWidth: 0.8, color: C.bgTint,
+    x: 469, y: slotY + 145, width: 125, height: 16,
+    borderColor: rgb(0.53, 0.60, 0.72), borderWidth: 0.9, color: C.bgTint,
   });
-  txt(page, "$", { x: 481, y: slotY + 151, size: 9, font: fonts.bold });
+  txt(page, "$", { x: 473, y: slotY + 150, size: 9.5, font: fonts.bold });
 
   /* ── Amount words ── */
-  rule(page, ML, 475, slotY + 138);
-  txt(page, "Dollars", { x: 479, y: slotY + 142, size: 7.5, font: fonts.reg, color: C.label });
+  rule(page, ML, 467, slotY + 136);
+  txt(page, "Dollars", { x: 471, y: slotY + 140, size: 7.5, font: fonts.reg, color: C.label });
 
-  /* ── Remitter (Purchased By) ── */
-  txt(page, "Purchased By (Remitter)", { x: ML, y: slotY + 126, size: 7, font: fonts.reg, color: C.label });
-  rule(page, ML + 126, MR, slotY + 122);
-
-  /* ── Security notice ── */
-  page.drawRectangle({
-    x: ML, y: slotY + 100, width: CHECK_W - ML * 2, height: 16,
-    borderColor: rgb(0.72, 0.76, 0.82), borderWidth: 0.5, color: C.bgTint,
-  });
-  const notice = "NON-NEGOTIABLE  •  PAYABLE IN U.S. FUNDS ONLY  •  VOID AFTER 90 DAYS  •  NOT VALID OVER $10,000";
-  const nW = fonts.reg.widthOfTextAtSize(notice, 6);
-  txt(page, notice, {
-    x: (CHECK_W - nW) / 2, y: slotY + 106,
-    size: 6, font: fonts.reg, color: C.label,
+  /* ── "CASHIER'S CHECK" body label ── */
+  txt(page, "CASHIER'S CHECK", {
+    x: ML, y: slotY + 120,
+    size: 13, font: fonts.bold, color: C.inkBlue,
   });
 
-  /* ── Separator ── */
-  rule(page, ML, MR, slotY + 96, 0.5, rgb(0.80, 0.82, 0.84));
-
-  /* ── Memo ── */
-  txt(page, "Memo / Ref", { x: ML, y: slotY + 86, size: 7, font: fonts.reg, color: C.label });
-  if (data.memoDefault) {
-    txt(page, data.memoDefault.slice(0, 24), { x: ML + 58, y: slotY + 86, size: 7.5, font: fonts.reg });
-  }
-  rule(page, ML + 56, 280, slotY + 82);
-
-  /* ── Signature ── */
-  rule(page, 310, MR, slotY + 82);
-  txt(page, "Authorized Bank Officer Signature", {
-    x: 315, y: slotY + 74, size: 6, font: fonts.reg, color: C.dim,
+  /* ── Security indemnity text (3 lines) ── */
+  txt(page, "THE PURCHASE OF AN INDEMNITY BOND WILL BE REQUIRED BEFORE", {
+    x: ML, y: slotY + 107, size: 6, font: fonts.reg, color: C.label,
   });
+  txt(page, "ANY CASHIER'S CHECK OF THIS BANK WILL BE REPLACED OR", {
+    x: ML, y: slotY + 98, size: 6, font: fonts.reg, color: C.label,
+  });
+  txt(page, "REFUNDED IN THE EVENT IT IS LOST, MISPLACED, OR STOLEN.", {
+    x: ML, y: slotY + 89, size: 6, font: fonts.reg, color: C.label,
+  });
+
+  /* ── Authorized Signature (right side) ── */
+  rule(page, 318, MR, slotY + 84);
+  txt(page, "Authorized Signature", { x: 358, y: slotY + 76, size: 6, font: fonts.reg, color: C.dim });
 
   drawMicrBand(page, data, checkNumber, slotY, fonts);
 }

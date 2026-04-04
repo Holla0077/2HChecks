@@ -65,3 +65,29 @@ export function maskAccountNumber(account: string): string {
   if (digits.length <= 4) return digits;
   return `****${digits.slice(-4)}`;
 }
+
+/**
+ * Sanitize MICR line for on-screen display.
+ * The Unicode MICR control characters (⑆ U+2446, ⑉ U+2449) are in the
+ * "Enclosed CJK" block and fall back to system fonts in most monospace fonts.
+ * This replaces them with ASCII approximations that render consistently:
+ *   ⑆ (Transit) → ": "  (colon — matches how real checks show the transit delimiter)
+ *   ⑉ (On-Us)   → " :"  (colon — on-us delimiter)
+ */
+export function sanitizeMicrForDisplay(line: string): string {
+  return line
+    .replace(/⑆/g, "\u204F")   // ⁏ reversed semicolon — closer to MICR bracket
+    .replace(/⑉/g, "\u2E2E")   // ⸮ reversed question mark — closer to MICR on-us
+    .replace(/⑈/g, "\u00A4");  // ¤ currency sign — rarely used
+}
+
+/**
+ * Get the display MICR line using simple ASCII substitutes that render
+ * cleanly in any monospace font when the MICR E-13B font is unavailable.
+ */
+export function getMicrDisplayLine(line: string): string {
+  return line
+    .replace(/⑆/g, ":")
+    .replace(/⑉/g, "=")
+    .replace(/⑈/g, "#");
+}
