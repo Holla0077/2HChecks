@@ -1,6 +1,6 @@
 /* Check data types and interfaces */
 
-export type CheckType = "personal" | "business" | "payroll" | "voucher";
+export type CheckType = "personal" | "business" | "cashier";
 
 export interface CheckData {
   id: string;
@@ -35,37 +35,30 @@ export interface CheckTemplate {
   name: string;
   description: string;
   checkType: CheckType;
-  layout: "single" | "3-per-page" | "voucher";
+  layout: "single" | "3-per-page";
 }
 
 export const CHECK_TEMPLATES: CheckTemplate[] = [
   {
     id: "business-3up",
-    name: "Business Check (3-per-page)",
-    description: "Standard business checks, 3 to a page. Ideal for accounts payable.",
+    name: "Business Check",
+    description: "Standard business checks, 3 per page. Logo top-left, full address block, memo and signature lines. Ideal for accounts payable.",
     checkType: "business",
     layout: "3-per-page",
   },
   {
-    id: "voucher",
-    name: "Voucher Check",
-    description: "Check with attached voucher stub for detailed payment records.",
-    checkType: "business",
-    layout: "voucher",
-  },
-  {
-    id: "personal-wallet",
-    name: "Personal Wallet Check",
-    description: "Standard personal wallet-size checks for everyday use.",
-    checkType: "personal",
+    id: "cashier",
+    name: "Cashier's Check",
+    description: "Bank-issued cashier's check. Bank name centered as header, authorized signature line, and enhanced security text block. One per page.",
+    checkType: "cashier",
     layout: "single",
   },
   {
-    id: "payroll",
-    name: "Payroll Check",
-    description: "Payroll checks with employee pay stub attached.",
-    checkType: "payroll",
-    layout: "voucher",
+    id: "personal-standard",
+    name: "Personal Check",
+    description: "Standard personal checks, 3 per page. Name and address top-left, bank name, memo and signature lines.",
+    checkType: "personal",
+    layout: "3-per-page",
   },
 ];
 
@@ -83,13 +76,13 @@ export function createEmptyCheckData(): CheckData {
     routingNumber: "",
     accountNumber: "",
     startingCheckNumber: 1001,
-    checkType: "personal",
+    checkType: "business",
     memoDefault: "",
     logoDataUrl: undefined,
     signatureDataUrl: undefined,
     quantity: 1,
     createdAt: new Date().toISOString(),
-    templateId: "personal-wallet",
+    templateId: "business-3up",
   };
 }
 

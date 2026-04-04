@@ -35,7 +35,7 @@ const checkSchema = z.object({
     .max(17, "Account number must be at most 17 digits")
     .regex(/^\d+$/, "Account number must contain only digits"),
   startingCheckNumber: z.coerce.number().min(1).max(99999),
-  checkType: z.enum(["personal", "business", "payroll", "voucher"]),
+  checkType: z.enum(["personal", "business", "cashier"]),
   memoDefault: z.string().max(40, "Memo is too long").optional(),
   quantity: z.coerce.number().min(1).max(500),
   templateId: z.string(),
@@ -54,7 +54,7 @@ export default function CheckBuilder() {
   const [routingValid, setRoutingValid] = useState<boolean | null>(null);
 
   const params = new URLSearchParams(search);
-  const templateParam = params.get("template") ?? "personal-wallet";
+  const templateParam = params.get("template") ?? "business-3up";
 
   const form = useForm<CheckFormValues>({
     resolver: zodResolver(checkSchema),
@@ -323,10 +323,9 @@ export default function CheckBuilder() {
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="personal">Personal</SelectItem>
                           <SelectItem value="business">Business</SelectItem>
-                          <SelectItem value="payroll">Payroll</SelectItem>
-                          <SelectItem value="voucher">Voucher</SelectItem>
+                          <SelectItem value="cashier">Cashier's Check</SelectItem>
+                          <SelectItem value="personal">Personal</SelectItem>
                         </SelectContent>
                       </Select>
                       <FormMessage />

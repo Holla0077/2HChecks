@@ -4,116 +4,293 @@ import { ArrowLeft, Download, Printer, FileText, Plus, Minus } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import { getSavedOrders, updateOrderStatus, type SavedOrder, CHECK_TEMPLATES } from "@/lib/checkTypes";
 import { generateCheckPdf, downloadPdf } from "@/lib/pdfGenerator";
 import { generateMicrLine } from "@/lib/micrGenerator";
 import { useToast } from "@/hooks/use-toast";
 
-interface CheckPreviewCardProps {
-  order: SavedOrder;
-  checkNumber: number;
+/* ─── Shared bottom strip (microprint + MICR + warning) ─── */
+function CheckBottomStrip({ micrLine }: { micrLine: string }) {
+  return (
+    <>
+      <div className="text-[5px] text-gray-400 overflow-hidden whitespace-nowrap">
+        AUTHORIZED CHECK • VOID IF ALTERED • ORIGINAL DOCUMENT • AUTHORIZED CHECK • VOID IF ALTERED •
+      </div>
+      <div className="micr-font text-[8px] text-gray-800 tracking-widest mt-0.5">
+        {micrLine}
+      </div>
+      <div className="text-center text-[5px] text-red-600">
+        ORIGINAL DOCUMENT — CONTAINS SECURITY FEATURES — DO NOT DUPLICATE
+      </div>
+    </>
+  );
 }
 
-function CheckPreviewCard({ order, checkNumber }: CheckPreviewCardProps) {
-  const { checkData } = order;
-  const micrLine = generateMicrLine(
-    checkData.routingNumber,
-    checkData.accountNumber,
-    checkNumber
+/* ─── Shared VOID watermark overlay ─── */
+function VoidWatermark() {
+  return (
+    <div
+      className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
+      style={{ transform: "rotate(15deg)", opacity: 0.06 }}
+      aria-hidden
+    >
+      <span className="text-3xl font-bold text-blue-800 tracking-widest whitespace-nowrap">
+        VOID VOID VOID VOID
+      </span>
+    </div>
   );
-  const today = new Date().toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   BUSINESS CHECK PREVIEW
+   Logo (if present) top-left, name/address, date, payee, amount, bank,
+   memo (bottom-left), signature (bottom-right)
+   ───────────────────────────────────────────────────────────────────────── */
+function BusinessCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
+  const { checkData } = order;
+  const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
+  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" });
 
   return (
     <div
-      className="check-paper check-security-bg void-pattern border border-gray-300 rounded-sm w-full"
-      style={{ aspectRatio: "8.5 / 3.5", fontFamily: "Arial, sans-serif", position: "relative" }}
+      className="check-paper check-security-bg void-pattern border border-gray-300 rounded-sm w-full relative overflow-hidden"
+      style={{ aspectRatio: "8.5 / 3.5", fontFamily: "Arial, sans-serif" }}
       data-testid={`check-preview-${checkNumber}`}
     >
-      {/* Top bar */}
+      <VoidWatermark />
+
+      {/* Top dark bar */}
       <div className="absolute top-0 left-0 right-0 h-5 bg-[#0f2d61] flex items-center justify-end px-3">
         <span className="text-white text-[9px] font-bold">No. {String(checkNumber).padStart(4, "0")}</span>
       </div>
 
-      {/* VOID watermark */}
-      <div
-        className="absolute inset-0 flex items-center justify-center pointer-events-none"
-        style={{ transform: "rotate(15deg)", opacity: 0.06 }}
-      >
-        <span className="text-3xl font-bold text-blue-800 tracking-widest whitespace-nowrap">
-          VOID VOID VOID VOID
-        </span>
-      </div>
-
       <div className="absolute top-6 left-3 right-3 bottom-1 flex flex-col justify-between text-[9px]">
-        {/* Account holder */}
-        <div>
-          <div className="font-bold text-[10px] text-[#0f2d61]">{checkData.accountHolderName || "Account Holder Name"}</div>
-          <div className="text-gray-600">{checkData.address}</div>
-          <div className="text-gray-600">{[checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ")}</div>
+        {/* Name + address (logo offset handled below) */}
+        <div className="flex items-start gap-2">
+          {checkData.logoDataUrl && (
+            <img src={checkData.logoDataUrl} alt="Logo" className="h-8 w-8 object-contain shrink-0" />
+          )}
+          <div>
+            <div className="font-bold text-[10px] text-[#0f2d61]">{checkData.accountHolderName || "Business Name"}</div>
+            <div className="text-gray-600">{checkData.address}</div>
+            <div className="text-gray-600">{[checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ")}</div>
+          </div>
         </div>
 
-        {/* Date row */}
-        <div className="flex justify-end mt-1">
+        {/* Date */}
+        <div className="flex justify-end">
           <span className="text-gray-400 text-[8px] mr-1">DATE</span>
           <span className="border-b border-gray-400 min-w-[80px] text-[8px]">{today}</span>
         </div>
 
-        {/* Pay to */}
-        <div className="flex items-end gap-1 mt-1">
+        {/* Payee + amount */}
+        <div className="flex items-end gap-1">
           <span className="text-gray-400 text-[8px] whitespace-nowrap">PAY TO THE ORDER OF</span>
-          <div className="flex-1 border-b border-gray-400"></div>
+          <div className="flex-1 border-b border-gray-400" />
           <div className="border border-gray-400 bg-gray-50 px-2 py-0.5 text-[9px] min-w-[60px] text-right">$_______</div>
         </div>
 
-        {/* Amount in words */}
-        <div className="flex items-end gap-1 mt-1">
-          <div className="flex-1 border-b border-gray-400"></div>
+        {/* Amount words */}
+        <div className="flex items-end gap-1">
+          <div className="flex-1 border-b border-gray-400" />
           <span className="text-gray-400 text-[8px]">DOLLARS</span>
         </div>
 
         {/* Bank */}
-        <div className="mt-1">
+        <div>
           <div className="font-bold text-[9px] text-[#0f2d61]">{checkData.bankName || "Bank Name"}</div>
           {checkData.bankAddress && <div className="text-[7px] text-gray-500">{checkData.bankAddress}</div>}
         </div>
 
-        {/* Memo + Signature row */}
-        <div className="flex items-end gap-2 mt-1">
+        {/* Memo + Signature */}
+        <div className="flex items-end gap-2">
           <div className="flex items-end gap-1 flex-1">
             <span className="text-gray-400 text-[7px]">MEMO</span>
-            <span className="flex-1 border-b border-gray-400 text-[7px] text-gray-500">
-              {checkData.memoDefault || ""}
-            </span>
+            <span className="flex-1 border-b border-gray-400 text-[7px] text-gray-500">{checkData.memoDefault || ""}</span>
           </div>
-          <div className="flex-1 border-b border-gray-400 text-center">
+          <div className="flex-1 text-center border-b border-gray-400">
             <span className="text-[6px] text-gray-400 block">AUTHORIZED SIGNATURE</span>
           </div>
         </div>
 
-        {/* Microprint security text */}
-        <div className="mt-0.5 text-[5px] text-gray-400 overflow-hidden whitespace-nowrap">
-          AUTHORIZED CHECK • VOID IF ALTERED • ORIGINAL DOCUMENT • AUTHORIZED CHECK • VOID IF ALTERED •
-        </div>
-
-        {/* MICR line */}
-        <div className="micr-font text-[8px] text-gray-800 tracking-widest mt-0.5 pb-0.5">
-          {micrLine}
-        </div>
-      </div>
-
-      {/* Chemical wash warning */}
-      <div className="absolute bottom-0.5 left-0 right-0 text-center text-[5px] text-red-600">
-        ORIGINAL DOCUMENT — CONTAINS SECURITY FEATURES — DO NOT DUPLICATE
+        <CheckBottomStrip micrLine={micrLine} />
       </div>
     </div>
   );
 }
 
+/* ─────────────────────────────────────────────────────────────────────────
+   CASHIER'S CHECK PREVIEW
+   Bank name large centered, "CASHIER'S CHECK" title, payee, amount,
+   security block, authorized signature, memo
+   ───────────────────────────────────────────────────────────────────────── */
+function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
+  const { checkData } = order;
+  const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
+  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" });
+
+  return (
+    <div
+      className="check-paper check-security-bg border border-gray-300 rounded-sm w-full relative overflow-hidden"
+      style={{ aspectRatio: "8.5 / 5.2", fontFamily: "Arial, sans-serif" }}
+      data-testid={`check-preview-${checkNumber}`}
+    >
+      <VoidWatermark />
+
+      {/* Top dark bar */}
+      <div className="absolute top-0 left-0 right-0 h-7 bg-[#0f2d61] flex items-center px-4">
+        <span className="text-white text-[10px] font-bold tracking-wider flex-1">CASHIER'S CHECK</span>
+        <span className="text-white text-[9px]">No. {String(checkNumber).padStart(6, "0")}</span>
+      </div>
+
+      <div className="absolute top-8 left-4 right-4 bottom-1 flex flex-col gap-1 text-[9px]">
+        {/* Bank name — large, centered */}
+        <div className="text-center">
+          <div className="font-bold text-[13px] text-[#0f2d61]">{checkData.bankName || "First National Bank"}</div>
+          {checkData.bankAddress && <div className="text-[7px] text-gray-500">{checkData.bankAddress}</div>}
+          <div className="text-[7px] text-gray-400">
+            Member FDIC · ABA Routing: {checkData.routingNumber || "XXXXXXXXX"}
+          </div>
+        </div>
+
+        <hr className="border-blue-200 my-0.5" />
+
+        {/* Date */}
+        <div className="flex items-end gap-1">
+          <span className="text-gray-400 text-[8px] whitespace-nowrap">DATE</span>
+          <span className="border-b border-gray-400 min-w-[100px] text-[8px]">{today}</span>
+        </div>
+
+        {/* Payee + amount */}
+        <div className="flex items-end gap-1">
+          <span className="text-gray-400 text-[8px] whitespace-nowrap">PAY TO THE ORDER OF</span>
+          <div className="flex-1 border-b border-gray-400" />
+          <div className="border border-gray-400 bg-gray-50 px-2 py-0.5 text-[9px] min-w-[64px] text-right">$_______</div>
+        </div>
+
+        {/* Amount words */}
+        <div className="flex items-end gap-1">
+          <span className="text-gray-400 text-[8px]">AND</span>
+          <div className="flex-1 border-b border-gray-400" />
+          <span className="text-gray-400 text-[8px]">DOLLARS</span>
+        </div>
+
+        {/* Remitter */}
+        <div className="flex items-end gap-1">
+          <span className="text-gray-400 text-[8px] whitespace-nowrap">PURCHASED BY (REMITTER)</span>
+          <div className="flex-1 border-b border-gray-400" />
+        </div>
+
+        {/* Security block */}
+        <div className="bg-blue-50/60 border border-blue-200 rounded px-2 py-1 text-[7px] text-gray-500 text-center">
+          NON-NEGOTIABLE • PAYABLE IN U.S. FUNDS ONLY • VOID AFTER 90 DAYS<br />
+          Issued by an authorized officer of the bank. Contains security printing features.
+        </div>
+
+        {/* Memo + Signature */}
+        <div className="flex items-end gap-2 mt-auto">
+          <div className="flex items-end gap-1 flex-1">
+            <span className="text-gray-400 text-[7px]">MEMO / REF</span>
+            <span className="flex-1 border-b border-gray-400 text-[7px] text-gray-500">{checkData.memoDefault || ""}</span>
+          </div>
+          <div className="text-center border-b border-gray-400 min-w-[110px]">
+            <span className="text-[6px] text-gray-400 block">AUTHORIZED BANK OFFICER SIGNATURE</span>
+          </div>
+        </div>
+
+        <CheckBottomStrip micrLine={micrLine} />
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   PERSONAL CHECK PREVIEW
+   Name/address, bank name, date, payee, amount, memo + signature
+   ───────────────────────────────────────────────────────────────────────── */
+function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
+  const { checkData } = order;
+  const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
+  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" });
+
+  return (
+    <div
+      className="check-paper check-security-bg void-pattern border border-gray-300 rounded-sm w-full relative overflow-hidden"
+      style={{ aspectRatio: "8.5 / 3.5", fontFamily: "Arial, sans-serif" }}
+      data-testid={`check-preview-${checkNumber}`}
+    >
+      <VoidWatermark />
+
+      {/* Top dark bar */}
+      <div className="absolute top-0 left-0 right-0 h-5 bg-[#0f2d61] flex items-center justify-end px-3">
+        <span className="text-white text-[9px] font-bold">No. {String(checkNumber).padStart(4, "0")}</span>
+      </div>
+
+      <div className="absolute top-6 left-3 right-3 bottom-1 flex flex-col justify-between text-[9px]">
+        {/* Name + address */}
+        <div>
+          <div className="font-bold text-[10px] text-[#0f2d61]">{checkData.accountHolderName || "Account Holder"}</div>
+          <div className="text-gray-600">{checkData.address}</div>
+          <div className="text-gray-600">{[checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ")}</div>
+        </div>
+
+        {/* Date */}
+        <div className="flex justify-end">
+          <span className="text-gray-400 text-[8px] mr-1">DATE</span>
+          <span className="border-b border-gray-400 min-w-[80px] text-[8px]">{today}</span>
+        </div>
+
+        {/* Payee + amount */}
+        <div className="flex items-end gap-1">
+          <span className="text-gray-400 text-[8px] whitespace-nowrap">PAY TO THE ORDER OF</span>
+          <div className="flex-1 border-b border-gray-400" />
+          <div className="border border-gray-400 bg-gray-50 px-2 py-0.5 text-[9px] min-w-[60px] text-right">$_______</div>
+        </div>
+
+        {/* Amount words */}
+        <div className="flex items-end gap-1">
+          <div className="flex-1 border-b border-gray-400" />
+          <span className="text-gray-400 text-[8px]">DOLLARS</span>
+        </div>
+
+        {/* Bank */}
+        <div>
+          <div className="font-bold text-[9px] text-[#0f2d61]">{checkData.bankName || "Bank Name"}</div>
+          {checkData.bankAddress && <div className="text-[7px] text-gray-500">{checkData.bankAddress}</div>}
+        </div>
+
+        {/* Memo + Signature */}
+        <div className="flex items-end gap-2">
+          <div className="flex items-end gap-1 flex-1">
+            <span className="text-gray-400 text-[7px]">MEMO</span>
+            <span className="flex-1 border-b border-gray-400 text-[7px] text-gray-500">{checkData.memoDefault || ""}</span>
+          </div>
+          <div className="flex-1 text-center border-b border-gray-400">
+            <span className="text-[6px] text-gray-400 block">AUTHORIZED SIGNATURE</span>
+          </div>
+        </div>
+
+        <CheckBottomStrip micrLine={micrLine} />
+      </div>
+    </div>
+  );
+}
+
+/* ─── Route to correct preview component by templateId ─── */
+function CheckPreviewCard({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
+  const { templateId } = order.checkData;
+  if (templateId === "cashier") {
+    return <CashierCheckPreview order={order} checkNumber={checkNumber} />;
+  }
+  if (templateId === "personal-standard") {
+    return <PersonalCheckPreview order={order} checkNumber={checkNumber} />;
+  }
+  return <BusinessCheckPreview order={order} checkNumber={checkNumber} />;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   PRINT PREVIEW PAGE
+   ───────────────────────────────────────────────────────────────────────── */
 export default function PrintPreview() {
   const params = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
@@ -124,11 +301,11 @@ export default function PrintPreview() {
 
   useEffect(() => {
     const orders = getSavedOrders();
-    if (params.id === "latest") {
-      setOrder(orders[0] ?? null);
-    } else {
-      setOrder(orders.find((o) => o.id === params.id) ?? null);
-    }
+    setOrder(
+      params.id === "latest"
+        ? (orders[0] ?? null)
+        : (orders.find((o) => o.id === params.id) ?? null)
+    );
   }, [params.id]);
 
   if (!order) {
@@ -152,7 +329,7 @@ export default function PrintPreview() {
       const filename = `checks_${checkData.accountHolderName.replace(/\s+/g, "_")}_${checkData.startingCheckNumber}.pdf`;
       downloadPdf(bytes, filename);
       updateOrderStatus(order.id, "exported");
-      toast({ title: "PDF downloaded!", description: `${filename}` });
+      toast({ title: "PDF downloaded!", description: filename });
     } catch (err) {
       toast({ title: "PDF generation failed", description: String(err), variant: "destructive" });
     } finally {
@@ -180,7 +357,9 @@ export default function PrintPreview() {
         </Button>
         <div className="flex-1">
           <h1 className="text-2xl font-bold" data-testid="text-preview-title">Print Preview</h1>
-          <p className="text-muted-foreground text-sm">{checkData.accountHolderName}</p>
+          <p className="text-muted-foreground text-sm">
+            {checkData.accountHolderName} · {template?.name ?? "Check"}
+          </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={handlePrint} data-testid="button-print">
@@ -194,7 +373,7 @@ export default function PrintPreview() {
         </div>
       </div>
 
-      {/* Order info card */}
+      {/* Order info */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         {[
           { label: "Account", value: checkData.accountHolderName },
@@ -215,25 +394,17 @@ export default function PrintPreview() {
       <div className="flex items-center gap-3 mb-4">
         <span className="text-sm font-medium">Preview checks:</span>
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-7 w-7"
+          <Button variant="outline" size="icon" className="h-7 w-7"
             onClick={() => setPreviewCount(Math.max(1, previewCount - 1))}
             disabled={previewCount <= 1}
-            data-testid="button-preview-count-decrease"
-          >
+            data-testid="button-preview-count-decrease">
             <Minus className="w-3 h-3" />
           </Button>
           <span className="text-sm w-6 text-center" data-testid="text-preview-count">{previewCount}</span>
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-7 w-7"
+          <Button variant="outline" size="icon" className="h-7 w-7"
             onClick={() => setPreviewCount(Math.min(maxPreview, previewCount + 1))}
             disabled={previewCount >= maxPreview}
-            data-testid="button-preview-count-increase"
-          >
+            data-testid="button-preview-count-increase">
             <Plus className="w-3 h-3" />
           </Button>
         </div>
@@ -247,7 +418,7 @@ export default function PrintPreview() {
         ))}
       </div>
 
-      {/* MICR line info */}
+      {/* MICR details */}
       <Card className="mt-6">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">MICR Line Details</CardTitle>
@@ -257,18 +428,9 @@ export default function PrintPreview() {
             {generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkData.startingCheckNumber)}
           </div>
           <div className="grid grid-cols-3 gap-3 text-xs text-muted-foreground">
-            <div>
-              <span className="font-medium text-foreground">Routing: </span>
-              {checkData.routingNumber}
-            </div>
-            <div>
-              <span className="font-medium text-foreground">Account: </span>
-              {checkData.accountNumber}
-            </div>
-            <div>
-              <span className="font-medium text-foreground">Starting Check: </span>
-              #{checkData.startingCheckNumber}
-            </div>
+            <div><span className="font-medium text-foreground">Routing: </span>{checkData.routingNumber}</div>
+            <div><span className="font-medium text-foreground">Account: </span>{checkData.accountNumber}</div>
+            <div><span className="font-medium text-foreground">Starting Check: </span>#{checkData.startingCheckNumber}</div>
           </div>
         </CardContent>
       </Card>
@@ -288,7 +450,8 @@ export default function PrintPreview() {
               "Sequential Numbering",
               "MICR E-13B Line",
             ].map((feature) => (
-              <Badge key={feature} variant="secondary" className="text-xs" data-testid={`badge-security-${feature.toLowerCase().replace(/\s+/g, "-")}`}>
+              <Badge key={feature} variant="secondary" className="text-xs"
+                data-testid={`badge-security-${feature.toLowerCase().replace(/\s+/g, "-")}`}>
                 {feature}
               </Badge>
             ))}
