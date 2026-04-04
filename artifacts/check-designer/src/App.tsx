@@ -2,8 +2,8 @@ import { Switch, Route, Router as WouterRouter, Link, useLocation } from "wouter
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { LayoutDashboard, FileText, Settings, CheckSquare, Menu, X } from "lucide-react";
-import { useState } from "react";
+import { LayoutDashboard, FileText, Settings, CheckSquare, Menu, X, MonitorDown } from "lucide-react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import Dashboard from "@/pages/Dashboard";
 import Templates from "@/pages/Templates";
@@ -14,7 +14,37 @@ import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient();
 
-function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+/* Capture the browser's PWA install prompt */
+function useInstallPrompt() {
+  const [prompt, setPrompt] = useState<Event & { prompt: () => Promise<void> } | null>(null);
+  const [installed, setInstalled] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setPrompt(e as Event & { prompt: () => Promise<void> });
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    window.addEventListener("appinstalled", () => { setInstalled(true); setPrompt(null); });
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const install = async () => {
+    if (!prompt) return;
+    await prompt.prompt();
+    setPrompt(null);
+  };
+
+  return { canInstall: !!prompt && !installed, install, installed };
+}
+
+function Sidebar({ open, onClose, onInstall, canInstall, installed }: {
+  open: boolean;
+  onClose: () => void;
+  onInstall: () => void;
+  canInstall: boolean;
+  installed: boolean;
+}) {
   const [location] = useLocation();
 
   const navItems = [
@@ -81,7 +111,24 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
         </nav>
 
         {/* Footer */}
-        <div className="absolute bottom-4 left-0 right-0 px-4">
+        <div className="absolute bottom-4 left-0 right-0 px-4 space-y-2">
+          {canInstall && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full gap-2 text-xs"
+              onClick={onInstall}
+              data-testid="button-install-app"
+            >
+              <MonitorDown className="w-3.5 h-3.5" />
+              Install Desktop App
+            </Button>
+          )}
+          {installed && (
+            <div className="text-xs text-green-600 text-center font-medium">
+              App installed
+            </div>
+          )}
           <div className="text-xs text-sidebar-foreground/50 text-center">
             Offline-capable · Data stored locally
           </div>
@@ -93,10 +140,17 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
 
 function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { canInstall, install, installed } = useInstallPrompt();
 
   return (
     <div className="min-h-screen flex bg-background">
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onInstall={install}
+        canInstall={canInstall}
+        installed={installed}
+      />
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Mobile topbar */}
