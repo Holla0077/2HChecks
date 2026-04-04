@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
+@import "@fontsource/share-tech-mono/400.css";
 
 @custom-variant dark (&:is(.dark *));
 

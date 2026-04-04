@@ -66,12 +66,13 @@ async function embedFonts(doc: PDFDocument): Promise<Fonts> {
   };
 }
 
-/* ── MICR sanitiser ──────────────────────────────────────────────────────── */
+/* ── MICR sanitiser (WinAnsi-safe substitutes) ───────────────────────────── */
+// ⑆ (Transit)  → C:   ⑉ (On-Us) → P:   ⑈ (Amount) → A:
 function sanitizeMicr(line: string): string {
   return line
     .replace(/⑆/g, "C:")
-    .replace(/⑈/g, "A:")
-    .replace(/⑉/g, "P:");
+    .replace(/⑉/g, "P:")
+    .replace(/⑈/g, "A:");
 }
 
 /* ── ABA fractional routing (top-right of check) ────────────────────────── */
@@ -320,11 +321,6 @@ async function drawPersonalCheck(
   const csz = [data.city, data.state, data.zip].filter(Boolean).join(", ");
   if (csz) txt(page, csz, { x: ML, y: slotY + 204, size: 7.5, font: fonts.reg });
 
-  /* ── Bank name below address ── */
-  txt(page, data.bankName || "Bank Name", {
-    x: ML, y: slotY + 193, size: 7.5, font: fonts.reg, color: C.dim,
-  });
-
   /* ── Check number + ABA fraction (top-right) ── */
   const checkNumStr = String(checkNumber).padStart(4, "0");
   const cnW = fonts.bold.widthOfTextAtSize(checkNumStr, 9.5);
@@ -367,6 +363,14 @@ async function drawPersonalCheck(
   /* ── Signature ── */
   rule(page, 320, MR, slotY + 96);
   txt(page, "Authorized Signature", { x: 360, y: slotY + 88, size: 6, font: fonts.reg, color: C.dim });
+
+  /* ── Bank name — centred, above MICR band ── */
+  const bnStr  = data.bankName || "Bank Name";
+  const bnW    = fonts.bold.widthOfTextAtSize(bnStr, 8);
+  txt(page, bnStr, {
+    x: (CHECK_W - bnW) / 2, y: slotY + 76,
+    size: 8, font: fonts.bold, color: C.inkBlue,
+  });
 
   drawMicrBand(page, data, checkNumber, slotY, fonts);
 }

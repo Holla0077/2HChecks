@@ -1,68 +1,43 @@
 /**
- * MICR Line Generator
- * Generates bank-standard MICR E-13B format lines
+ * MICR Line Generator — ANSI X9.27 / MICR E-13B standard
  *
- * MICR E-13B Special Characters:
- * ⑆ (transit) = routing delimiter  [U+2446 or custom]
- * ⑈ (on-us) = account delimiter   [U+2448]
- * ⑇ (dash) = dash symbol           [U+2447]
- * ⑉ (amount) = amount symbol       [U+2449]
+ * E-13B special characters (Unicode + PDF ASCII substitutes):
+ *   ⑆  U+2446  Transit symbol  → "C:" in PDF
+ *   ⑉  U+2449  On-Us symbol    → "P:" in PDF
+ *   ⑈  U+2448  Amount symbol   → "A:" in PDF (not used in standard format)
  *
- * Standard MICR line format:
- * ⑆RRRRRRRR⑆ AAAAAAAAAA⑈ CCCCCC⑉
- * Where R = routing, A = account, C = check number
+ * Standard US check MICR format (per ANSI X9.27):
+ *   ⑆RoutingNumber⑆ AccountNumber ⑉CheckNumber⑉
+ *
+ * Where:
+ *   ⑆...⑆  Transit field  — 9-digit ABA routing number
+ *   AccountNumber  — plain account digits (no trailing symbol)
+ *   ⑉...⑉  On-Us field   — check serial number
  */
 
-/* MICR special characters — displayed in monospace as approximations */
-export const MICR_TRANSIT = "⑆";
-export const MICR_ON_US = "⑈";
-export const MICR_DASH = "⑇";
-export const MICR_AMOUNT = "⑉";
+export const MICR_TRANSIT = "⑆";   // Transit delimiter (routing)
+export const MICR_ON_US   = "⑉";   // On-Us delimiter  (check number)
+export const MICR_AMOUNT  = "⑈";   // Amount symbol    (dollar amount, rarely printed)
 
 /**
- * Format a routing number with MICR transit symbols
- * Standard: ⑆RRRRRRRR⑆
- */
-export function formatMicrRouting(routingNumber: string): string {
-  const cleaned = routingNumber.replace(/\D/g, "").slice(0, 9);
-  return `${MICR_TRANSIT}${cleaned}${MICR_TRANSIT}`;
-}
-
-/**
- * Format account number with MICR on-us symbol
- * Standard: AAAAAAAAAA⑈
- */
-export function formatMicrAccount(accountNumber: string): string {
-  const cleaned = accountNumber.replace(/\D/g, "").slice(0, 12);
-  return `${cleaned}${MICR_ON_US}`;
-}
-
-/**
- * Format check number for MICR
- * Standard: CCCCCC⑉
- */
-export function formatMicrCheckNumber(checkNumber: number): string {
-  const padded = String(checkNumber).padStart(6, "0");
-  return `${padded}${MICR_AMOUNT}`;
-}
-
-/**
- * Generate the complete MICR bottom line for a check
- * Format: ⑆RRRRRRRR⑆ AAAAAAAAAA⑈ CCCCCC
+ * Generate the complete MICR bottom line for a check.
+ * Format: ⑆ROUTING⑆ ACCOUNT ⑉CHECKNUM⑉
  */
 export function generateMicrLine(
   routingNumber: string,
   accountNumber: string,
   checkNumber: number
 ): string {
-  const routing = formatMicrRouting(routingNumber);
-  const account = formatMicrAccount(accountNumber);
-  const checkNum = formatMicrCheckNumber(checkNumber);
-  return `${routing} ${account} ${checkNum}`;
+  const routing  = routingNumber.replace(/\D/g, "").slice(0, 9);
+  const account  = accountNumber.replace(/\D/g, "").slice(0, 12);
+  const checkNum = String(checkNumber).padStart(6, "0");
+
+  return `${MICR_TRANSIT}${routing}${MICR_TRANSIT} ${account} ${MICR_ON_US}${checkNum}${MICR_ON_US}`;
 }
 
 /**
- * Validate a routing number using ABA checksum algorithm
+ * Validate a routing number using the ABA checksum algorithm.
+ * Returns true if the 9-digit checksum is valid.
  */
 export function validateRoutingNumber(routing: string): boolean {
   const digits = routing.replace(/\D/g, "");
@@ -77,18 +52,14 @@ export function validateRoutingNumber(routing: string): boolean {
   return checksum % 10 === 0;
 }
 
-/**
- * Format routing number for display (XXX-XXXX-X)
- */
+/** Format routing number for human display: XXX-XXXX-X */
 export function displayRoutingNumber(routing: string): string {
   const digits = routing.replace(/\D/g, "");
   if (digits.length !== 9) return routing;
   return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`;
 }
 
-/**
- * Format account number for display with partial masking
- */
+/** Mask account number, showing only the last 4 digits */
 export function maskAccountNumber(account: string): string {
   const digits = account.replace(/\D/g, "");
   if (digits.length <= 4) return digits;

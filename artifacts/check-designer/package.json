@@ -75,6 +75,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@fontsource/share-tech-mono": "^5.2.7",
     "pdf-lib": "^1.17.1"
   }
 }

@@ -126,13 +126,16 @@ function MicrBand({ micrLine }: { micrLine: string }) {
         height: "0.5px", background: "rgba(140,142,148,0.4)",
       }} />
       <Microprint />
-      {/* MICR line — centred */}
+      {/* MICR line — centred, Share Tech Mono for clean technical appearance */}
       <div style={{
-        position: "absolute", top: top(16), left: 0, right: 0,
+        position: "absolute", top: top(18), left: 0, right: 0,
         textAlign: "center",
-        fontFamily: "'Courier New', Courier, monospace",
-        fontSize: "0.72em", letterSpacing: "0.14em",
-        color: "#111214", lineHeight: 1,
+        fontFamily: "'Share Tech Mono', 'Courier New', Courier, monospace",
+        fontSize: "0.82em",
+        letterSpacing: "0.12em",
+        color: "#0a0a0c",
+        lineHeight: 1,
+        fontWeight: "normal",
       }}>
         {micrLine}
       </div>
@@ -306,8 +309,7 @@ function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; check
       <Label atX={18} atY={215} color="#333">{checkData.address}</Label>
       <Label atX={18} atY={205} color="#333">{csz}</Label>
 
-      {/* ── Bank name under address ── */}
-      <Label atX={18} atY={194} color="#777" size="0.52em">{checkData.bankName || "Bank Name"}</Label>
+      {/* Bank name is in the lower section — see below ↓ */}
 
       {/* ── Check number + ABA fraction (top-right) ── */}
       <span style={{
@@ -362,6 +364,15 @@ function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; check
       {/* ── Signature ── */}
       <Rule fromLeft={330} fromRight={594} atY={96} />
       <Label atX={358} atY={88} color="#999" size="0.44em">Authorized Signature</Label>
+
+      {/* ── Bank name — centered, between sig and MICR band ── */}
+      <div style={{
+        position: "absolute", top: top(78), left: 0, right: 0,
+        textAlign: "center",
+        fontWeight: "bold", fontSize: "0.66em", color: "#1a3d1a",
+      }}>
+        {checkData.bankName || "Bank Name"}
+      </div>
 
       <MicrBand micrLine={micrLine} />
     </CheckPaper>

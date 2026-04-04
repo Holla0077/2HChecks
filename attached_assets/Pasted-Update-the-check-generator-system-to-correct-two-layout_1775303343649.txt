@@ -1,0 +1,105 @@
+Update the check generator system to correct two layout problems and implement proper MICR formatting.
+
+PROBLEM 1 — PERSONAL CHECK BANK NAME POSITION
+Currently the bank name / logo is rendering under the check owner details (name and address). This is incorrect.
+
+Fix the personal check template layout as follows:
+
+Correct structure:
+
+Top Left
+Account Holder Name
+Address Line 1
+Address Line 2
+
+Top Right
+Check Number
+
+Middle Section
+PAY TO THE ORDER OF line
+Amount box (right side)
+
+Lower Section
+Amount in words line
+
+Bottom Section
+Memo line (left)
+Signature line (right)
+
+Bank Name Placement
+The bank name or bank logo must be positioned BELOW the memo line and above the MICR band, centered horizontally.
+
+Required rule:
+Bank name must never appear inside the account holder block.
+
+Update the template coordinate map so the bank name element is rendered in the lower third of the check, centered above the MICR zone.
+
+---
+
+PROBLEM 2 — MICR LINE IS NOT FORMATTED CORRECTLY
+The MICR line is currently rendering as normal numbers. It must be generated using proper MICR encoding.
+
+Fix the MICR generator to:
+
+1. Use MICR E-13B font
+2. Insert proper MICR control characters
+
+Correct MICR format:
+
+Transit Symbol (routing)
+On-Us Symbol (account)
+Amount Symbol (optional)
+
+Example format:
+
+⎕routing⎕ account ⎕ checknumber⎕
+
+Implementation rules:
+
+Routing number must be wrapped in transit symbols.
+
+Example:
+TransitSymbol + routingNumber + TransitSymbol
+
+Account number follows after routing.
+
+Check number must appear at the end.
+
+MICR LINE STRUCTURE:
+
+TransitSymbol + routingNumber + TransitSymbol
+space
+accountNumber
+space
+OnUsSymbol + checkNumber + OnUsSymbol
+
+---
+
+IMPLEMENTATION TASKS
+
+1. Install MICR E-13B font in the project
+2. Load the font into the PDF generator
+3. Apply the font only to the MICR line
+4. Ensure MICR text is placed within the bottom MICR clear band
+5. Keep the MICR band height at 0.625 inches
+6. Horizontally center the MICR string
+7. Prevent any other elements from overlapping the MICR zone
+
+---
+
+PREVIEW FIX
+
+Update the preview renderer so the MICR font displays correctly instead of normal digits.
+
+---
+
+OUTPUT REQUIREMENTS
+
+• Personal check template corrected
+• Bank name positioned correctly
+• MICR line rendered with MICR font
+• MICR control characters inserted
+• MICR band protected from overlap
+• Preview and PDF outputs match
+
+Do not modify other template types unless necessary for MICR consistency.
