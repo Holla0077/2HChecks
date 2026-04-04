@@ -1,0 +1,112 @@
+Build a desktop application for designing and printing bank-compliant personal and business checks for check printing business. The app must run locally (offline-first) and be built using Electron + Node.js so it can later be converted to a web app.
+
+CORE REQUIREMENTS:
+- Desktop application using Electron
+- Clean modern UI
+- Offline functionality
+- Printable check PDF output (300–600 DPI)
+- Bank-aligned check layout
+- Modular and scalable architecture
+
+FEATURES:
+1. Dashboard
+- New Check Order button
+- Saved Templates
+- Previous Orders
+- Settings
+
+2. Check Builder Form
+Fields:
+- Business/Account Holder Name
+- Address
+- Bank Name
+- Routing Number
+- Account Number
+- Starting Check Number
+- Check Type (Personal, Business, Payroll)
+- Logo Upload
+- Signature Upload
+- Memo Default (optional)
+
+3. Template Engine
+Include these templates:
+- Business Check (3 per page)
+- Voucher Check
+- Personal Wallet Check
+- Payroll Check
+
+Each template must use fixed coordinates for:
+- Date field
+- Payee line
+- Amount box
+- Amount text line
+- Memo line
+- Signature line
+- Check number
+- MICR line (bottom)
+
+4. MICR Generator
+- Build MICR line automatically
+- Format: routing number, account number, check number
+- Use MICR E-13B font
+- Fixed bottom alignment
+- Correct spacing
+
+5. Sequential Numbering
+- User inputs starting check number
+- App auto increments for batch printing
+
+6. Security Features (Auto Apply)
+- Watermark background
+- VOID pantograph layer
+- Microprint text
+- Padlock security icon
+- Border pattern
+- Chemical wash warning text
+
+7. PDF Generator
+- Generate print-ready PDF
+- Single check or 3-per-page layout
+- High resolution (300+ DPI)
+- Maintain exact alignment
+- Preview before print
+
+8. Print Preview Screen
+- Show check layout
+- Choose quantity
+- Generate PDF button
+- Print button
+
+PROJECT STRUCTURE:
+check-system/
+ ├── main.js
+ ├── package.json
+ ├── ui/
+ ├── templates/
+ ├── generator/
+ ├── security/
+ ├── fonts/
+ ├── storage/
+
+TECH STACK:
+- Electron
+- Node.js
+- HTML/CSS
+- Vanilla JavaScript
+- pdf-lib (PDF generation)
+
+ADDITIONAL REQUIREMENTS:
+- Store previous orders locally
+- Allow logo upload and placement auto-scaling
+- Ensure all elements remain within print-safe margins
+- Use modular code for easy conversion to web app later
+- Comment code clearly
+
+OUTPUT:
+- Working Electron desktop app
+- Functional UI
+- One working check template
+- PDF generation working
+- Basic MICR generator working
+
+Ensure code is complete and runnable.

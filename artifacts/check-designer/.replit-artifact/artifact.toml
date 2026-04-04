@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Check Designer & Printer"
+version = "1.0.0"
+id = "artifacts/check-designer"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18991
+
+[services.development]
+run = "pnpm --filter @workspace/check-designer run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/check-designer", "run", "build" ]
+publicDir = "artifacts/check-designer/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18991"
+BASE_PATH = "/"

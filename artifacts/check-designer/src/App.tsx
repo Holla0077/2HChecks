@@ -1,0 +1,143 @@
+import { Switch, Route, Router as WouterRouter, Link, useLocation } from "wouter";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "@/components/ui/toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { LayoutDashboard, FileText, Settings, CheckSquare, Menu, X } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import Dashboard from "@/pages/Dashboard";
+import Templates from "@/pages/Templates";
+import CheckBuilder from "@/pages/CheckBuilder";
+import PrintPreview from "@/pages/PrintPreview";
+import SettingsPage from "@/pages/Settings";
+import NotFound from "@/pages/not-found";
+
+const queryClient = new QueryClient();
+
+function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [location] = useLocation();
+
+  const navItems = [
+    { path: "/", label: "Dashboard", icon: LayoutDashboard },
+    { path: "/builder", label: "New Check", icon: CheckSquare },
+    { path: "/templates", label: "Templates", icon: FileText },
+    { path: "/settings", label: "Settings", icon: Settings },
+  ];
+
+  return (
+    <>
+      {/* Mobile overlay */}
+      {open && (
+        <div
+          className="fixed inset-0 bg-black/40 z-30 md:hidden"
+          onClick={onClose}
+        />
+      )}
+      <aside
+        className={`
+          fixed top-0 left-0 h-full w-60 bg-sidebar border-r border-sidebar-border z-40
+          transform transition-transform duration-200 ease-in-out
+          ${open ? "translate-x-0" : "-translate-x-full"}
+          md:translate-x-0 md:static md:z-auto
+        `}
+      >
+        {/* Logo */}
+        <div className="h-16 flex items-center px-5 border-b border-sidebar-border gap-3">
+          <div className="w-7 h-7 rounded bg-primary flex items-center justify-center">
+            <CheckSquare className="w-4 h-4 text-white" />
+          </div>
+          <span className="font-bold text-sidebar-foreground text-sm">Check Designer</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto md:hidden h-7 w-7"
+            onClick={onClose}
+          >
+            <X className="w-4 h-4" />
+          </Button>
+        </div>
+
+        {/* Nav */}
+        <nav className="p-3 space-y-1">
+          {navItems.map(({ path, label, icon: Icon }) => {
+            const active = location === path || (path !== "/" && location.startsWith(path));
+            return (
+              <Link key={path} href={path}>
+                <div
+                  className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm cursor-pointer transition-colors
+                    ${active
+                      ? "bg-sidebar-primary text-sidebar-primary-foreground font-medium"
+                      : "text-sidebar-foreground hover:bg-sidebar-accent"
+                    }`}
+                  data-testid={`nav-${label.toLowerCase().replace(/\s+/g, "-")}`}
+                  onClick={onClose}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {label}
+                </div>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Footer */}
+        <div className="absolute bottom-4 left-0 right-0 px-4">
+          <div className="text-xs text-sidebar-foreground/50 text-center">
+            Offline-capable · Data stored locally
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+function AppShell() {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  return (
+    <div className="min-h-screen flex bg-background">
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Mobile topbar */}
+        <header className="h-14 md:hidden flex items-center px-4 border-b bg-card/80 backdrop-blur-sm sticky top-0 z-20">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setSidebarOpen(true)}
+            data-testid="button-mobile-menu"
+          >
+            <Menu className="w-5 h-5" />
+          </Button>
+          <span className="ml-3 font-semibold text-sm">Check Designer</span>
+        </header>
+
+        <main className="flex-1 flex flex-col overflow-auto">
+          <Switch>
+            <Route path="/" component={Dashboard} />
+            <Route path="/builder" component={CheckBuilder} />
+            <Route path="/templates" component={Templates} />
+            <Route path="/preview/:id" component={PrintPreview} />
+            <Route path="/settings" component={SettingsPage} />
+            <Route component={NotFound} />
+          </Switch>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+          <AppShell />
+        </WouterRouter>
+        <Toaster />
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+}
+
+export default App;
