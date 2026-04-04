@@ -94,6 +94,21 @@ function drawSecurityLayer(
   });
 }
 
+/**
+ * Sanitize MICR line for WinAnsi-encoded PDF fonts.
+ * The Unicode MICR symbols (⑆ ⑈ ⑉) cannot be encoded by Helvetica/StandardFonts.
+ * We substitute them with ASCII characters that are visually similar in context.
+ *   ⑆ (transit) → C:  (resembles the transit bracket)
+ *   ⑈ (on-us)   → A:  (on-us separator)
+ *   ⑉ (amount)  → P:  (process/amount symbol)
+ */
+function sanitizeMicrForPdf(micrLine: string): string {
+  return micrLine
+    .replace(/⑆/g, "C:")
+    .replace(/⑈/g, "A:")
+    .replace(/⑉/g, "P:");
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    SHARED BOTTOM SECURITY STRIP  (microprint + MICR + chemical warning)
    ───────────────────────────────────────────────────────────────────────── */
@@ -114,8 +129,10 @@ function drawBottomSecurity(
     maxWidth: w - M * 2,
   });
 
-  /* MICR line */
-  const micrLine = generateMicrLine(data.routingNumber, data.accountNumber, checkNumber);
+  /* MICR line — sanitized to ASCII for WinAnsi font compatibility */
+  const micrLine = sanitizeMicrForPdf(
+    generateMicrLine(data.routingNumber, data.accountNumber, checkNumber)
+  );
   page.drawText(micrLine, {
     x: x + M, y: y + 8,
     size: 11, font: fonts.regular,

@@ -9,111 +9,128 @@ import { generateCheckPdf, downloadPdf } from "@/lib/pdfGenerator";
 import { generateMicrLine } from "@/lib/micrGenerator";
 import { useToast } from "@/hooks/use-toast";
 
-/* ─── Shared bottom strip (microprint + MICR + warning) ─── */
-function CheckBottomStrip({ micrLine }: { micrLine: string }) {
+/* ─── Shared MICR bottom strip ─── */
+function MicrStrip({ micrLine }: { micrLine: string }) {
   return (
-    <>
-      <div className="text-[5px] text-gray-400 overflow-hidden whitespace-nowrap">
-        AUTHORIZED CHECK • VOID IF ALTERED • ORIGINAL DOCUMENT • AUTHORIZED CHECK • VOID IF ALTERED •
+    <div className="border-t border-gray-200 pt-1 mt-1">
+      <div className="text-[5px] text-gray-300 overflow-hidden whitespace-nowrap leading-tight">
+        {"AUTHORIZED CHECK • VOID IF ALTERED • ORIGINAL DOCUMENT • ".repeat(4)}
       </div>
-      <div className="micr-font text-[8px] text-gray-800 tracking-widest mt-0.5">
+      <div className="micr-font text-[9px] text-gray-800 tracking-widest leading-tight">
         {micrLine}
       </div>
-      <div className="text-center text-[5px] text-red-600">
+      <div className="text-center text-[5px] text-red-500 leading-tight">
         ORIGINAL DOCUMENT — CONTAINS SECURITY FEATURES — DO NOT DUPLICATE
       </div>
-    </>
+    </div>
   );
 }
 
-/* ─── Shared VOID watermark overlay ─── */
+/* ─── Shared subtle VOID watermark ─── */
 function VoidWatermark() {
   return (
     <div
       className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
-      style={{ transform: "rotate(15deg)", opacity: 0.06 }}
+      style={{ transform: "rotate(-18deg)", opacity: 0.04 }}
       aria-hidden
     >
-      <span className="text-3xl font-bold text-blue-800 tracking-widest whitespace-nowrap">
-        VOID VOID VOID VOID
+      <span style={{ fontSize: "clamp(28px,6vw,52px)", fontWeight: 900, color: "#1a3a6b", letterSpacing: "0.3em", whiteSpace: "nowrap" }}>
+        VOID VOID VOID VOID VOID
       </span>
     </div>
   );
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   BUSINESS CHECK PREVIEW
-   Logo (if present) top-left, name/address, date, payee, amount, bank,
-   memo (bottom-left), signature (bottom-right)
+   BUSINESS CHECK PREVIEW  (matches real 3-per-page business check layout)
    ───────────────────────────────────────────────────────────────────────── */
 function BusinessCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
   const { checkData } = order;
   const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
-  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" });
+  const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const fracRouting = checkData.routingNumber
+    ? `${checkData.routingNumber.slice(0, 4)}-${checkData.routingNumber.slice(4, 8)} / ${checkData.routingNumber.slice(8)}`
+    : "";
 
   return (
     <div
-      className="check-paper check-security-bg void-pattern border border-gray-300 rounded-sm w-full relative overflow-hidden"
-      style={{ aspectRatio: "8.5 / 3.5", fontFamily: "Arial, sans-serif" }}
+      className="relative w-full overflow-hidden border border-gray-400 rounded-sm"
+      style={{
+        aspectRatio: "8.5 / 3.5",
+        fontFamily: "'Arial', sans-serif",
+        background: "linear-gradient(135deg, #eef4fb 0%, #e8f0f8 40%, #edf5ed 100%)",
+        backgroundImage: `
+          linear-gradient(135deg, #eef4fb 0%, #e8f0f8 40%, #edf5ed 100%),
+          repeating-linear-gradient(45deg, transparent, transparent 12px, rgba(100,140,200,0.03) 12px, rgba(100,140,200,0.03) 13px),
+          repeating-linear-gradient(-45deg, transparent, transparent 12px, rgba(100,140,200,0.03) 12px, rgba(100,140,200,0.03) 13px)
+        `,
+      }}
       data-testid={`check-preview-${checkNumber}`}
     >
+      {/* Left decorative accent bar */}
+      <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-[#1a3a6b]" />
+
       <VoidWatermark />
 
-      {/* Top dark bar */}
-      <div className="absolute top-0 left-0 right-0 h-5 bg-[#0f2d61] flex items-center justify-end px-3">
-        <span className="text-white text-[9px] font-bold">No. {String(checkNumber).padStart(4, "0")}</span>
-      </div>
-
-      <div className="absolute top-6 left-3 right-3 bottom-1 flex flex-col justify-between text-[9px]">
-        {/* Name + address (logo offset handled below) */}
-        <div className="flex items-start gap-2">
-          {checkData.logoDataUrl && (
-            <img src={checkData.logoDataUrl} alt="Logo" className="h-8 w-8 object-contain shrink-0" />
-          )}
-          <div>
-            <div className="font-bold text-[10px] text-[#0f2d61]">{checkData.accountHolderName || "Business Name"}</div>
-            <div className="text-gray-600">{checkData.address}</div>
-            <div className="text-gray-600">{[checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ")}</div>
+      <div className="absolute inset-0 left-3 flex flex-col px-3 py-2 text-[9px]" style={{ fontFamily: "Arial, sans-serif" }}>
+        {/* Row 1: Name/logo + check number top-right */}
+        <div className="flex items-start justify-between">
+          <div className="flex items-start gap-2">
+            {checkData.logoDataUrl && (
+              <img src={checkData.logoDataUrl} alt="Logo" className="h-7 w-7 object-contain shrink-0 mt-0.5" />
+            )}
+            <div>
+              <div className="font-bold text-[11px] text-[#1a3a6b] leading-tight">{checkData.accountHolderName || "Business Name"}</div>
+              <div className="text-gray-700 leading-tight">{checkData.address}</div>
+              <div className="text-gray-700 leading-tight">{[checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ")}</div>
+            </div>
+          </div>
+          <div className="text-right shrink-0 ml-2">
+            <div className="font-bold text-[11px] text-gray-800">{String(checkNumber).padStart(4, "0")}</div>
+            {fracRouting && <div className="text-[7px] text-gray-500">{fracRouting}</div>}
           </div>
         </div>
 
-        {/* Date */}
-        <div className="flex justify-end">
-          <span className="text-gray-400 text-[8px] mr-1">DATE</span>
-          <span className="border-b border-gray-400 min-w-[80px] text-[8px]">{today}</span>
+        {/* Row 2: Date line */}
+        <div className="flex justify-end items-end gap-1 mt-1.5">
+          <span className="text-[8px] text-gray-500 font-semibold">Date</span>
+          <span className="border-b border-gray-500 text-[8px] text-gray-700 min-w-[110px] pb-px">{today}</span>
         </div>
 
-        {/* Payee + amount */}
-        <div className="flex items-end gap-1">
-          <span className="text-gray-400 text-[8px] whitespace-nowrap">PAY TO THE ORDER OF</span>
-          <div className="flex-1 border-b border-gray-400" />
-          <div className="border border-gray-400 bg-gray-50 px-2 py-0.5 text-[9px] min-w-[60px] text-right">$_______</div>
+        {/* Row 3: Pay to + amount box */}
+        <div className="flex items-end gap-1 mt-1.5">
+          <span className="text-[7.5px] text-gray-600 font-semibold whitespace-nowrap">Pay to the<br />order of</span>
+          <div className="flex-1 border-b-2 border-gray-600 mb-0" />
+          <div className="border-2 border-gray-600 px-1.5 py-px text-[9px] font-bold min-w-[72px] text-center bg-white/60">
+            $
+          </div>
         </div>
 
-        {/* Amount words */}
-        <div className="flex items-end gap-1">
-          <div className="flex-1 border-b border-gray-400" />
-          <span className="text-gray-400 text-[8px]">DOLLARS</span>
+        {/* Row 4: Amount in words */}
+        <div className="flex items-end gap-1 mt-1">
+          <div className="flex-1 border-b border-gray-500" />
+          <span className="text-[8px] text-gray-600 font-semibold whitespace-nowrap">Dollars</span>
         </div>
 
-        {/* Bank */}
-        <div>
-          <div className="font-bold text-[9px] text-[#0f2d61]">{checkData.bankName || "Bank Name"}</div>
+        {/* Row 5: Bank name */}
+        <div className="mt-1.5">
+          <div className="font-bold text-[9px] text-[#1a3a6b]">{checkData.bankName || "Bank Name"}</div>
           {checkData.bankAddress && <div className="text-[7px] text-gray-500">{checkData.bankAddress}</div>}
         </div>
 
-        {/* Memo + Signature */}
-        <div className="flex items-end gap-2">
-          <div className="flex items-end gap-1 flex-1">
-            <span className="text-gray-400 text-[7px]">MEMO</span>
-            <span className="flex-1 border-b border-gray-400 text-[7px] text-gray-500">{checkData.memoDefault || ""}</span>
+        {/* Row 6: Memo + Signature */}
+        <div className="flex items-end gap-4 mt-auto mb-0.5">
+          <div className="flex items-end gap-1 w-2/5">
+            <span className="text-[7px] text-gray-500 font-semibold whitespace-nowrap">Memo</span>
+            <span className="flex-1 border-b border-gray-500 pb-px text-[7px] text-gray-600">{checkData.memoDefault || ""}</span>
           </div>
-          <div className="flex-1 text-center border-b border-gray-400">
-            <span className="text-[6px] text-gray-400 block">AUTHORIZED SIGNATURE</span>
+          <div className="flex-1 flex flex-col items-center">
+            <div className="w-full border-b border-gray-500" />
+            <span className="text-[6px] text-gray-400 mt-0.5">Authorized Signature</span>
           </div>
         </div>
 
-        <CheckBottomStrip micrLine={micrLine} />
+        <MicrStrip micrLine={micrLine} />
       </div>
     </div>
   );
@@ -121,84 +138,86 @@ function BusinessCheckPreview({ order, checkNumber }: { order: SavedOrder; check
 
 /* ─────────────────────────────────────────────────────────────────────────
    CASHIER'S CHECK PREVIEW
-   Bank name large centered, "CASHIER'S CHECK" title, payee, amount,
-   security block, authorized signature, memo
    ───────────────────────────────────────────────────────────────────────── */
 function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
   const { checkData } = order;
   const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
-  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" });
+  const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
   return (
     <div
-      className="check-paper check-security-bg border border-gray-300 rounded-sm w-full relative overflow-hidden"
-      style={{ aspectRatio: "8.5 / 5.2", fontFamily: "Arial, sans-serif" }}
+      className="relative w-full overflow-hidden border border-gray-400 rounded-sm"
+      style={{
+        aspectRatio: "8.5 / 5",
+        fontFamily: "'Arial', sans-serif",
+        background: "linear-gradient(160deg, #edf3fb 0%, #e6f0fb 50%, #eaf6ee 100%)",
+      }}
       data-testid={`check-preview-${checkNumber}`}
     >
+      {/* Left + top accent */}
+      <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-[#1a3a6b]" />
+      <div className="absolute left-1.5 top-0 right-0 h-[3px] bg-[#1a3a6b]" />
+
       <VoidWatermark />
 
-      {/* Top dark bar */}
-      <div className="absolute top-0 left-0 right-0 h-7 bg-[#0f2d61] flex items-center px-4">
-        <span className="text-white text-[10px] font-bold tracking-wider flex-1">CASHIER'S CHECK</span>
-        <span className="text-white text-[9px]">No. {String(checkNumber).padStart(6, "0")}</span>
-      </div>
-
-      <div className="absolute top-8 left-4 right-4 bottom-1 flex flex-col gap-1 text-[9px]">
-        {/* Bank name — large, centered */}
-        <div className="text-center">
-          <div className="font-bold text-[13px] text-[#0f2d61]">{checkData.bankName || "First National Bank"}</div>
-          {checkData.bankAddress && <div className="text-[7px] text-gray-500">{checkData.bankAddress}</div>}
-          <div className="text-[7px] text-gray-400">
-            Member FDIC · ABA Routing: {checkData.routingNumber || "XXXXXXXXX"}
+      <div className="absolute inset-0 left-3 flex flex-col px-4 py-3 text-[9px]">
+        {/* Bank header */}
+        <div className="flex items-start justify-between border-b border-[#1a3a6b]/30 pb-2 mb-2">
+          <div>
+            <div className="font-bold text-[15px] text-[#1a3a6b] leading-tight">{checkData.bankName || "First National Bank"}</div>
+            {checkData.bankAddress && <div className="text-[7.5px] text-gray-600">{checkData.bankAddress}</div>}
+            <div className="text-[7px] text-gray-500 mt-0.5">Member FDIC · ABA {checkData.routingNumber || "XXXXXXXXX"}</div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-[8px] font-bold text-gray-500 tracking-wide">CASHIER'S CHECK</div>
+            <div className="font-bold text-[11px] text-gray-700 mt-0.5">No. {String(checkNumber).padStart(6, "0")}</div>
           </div>
         </div>
 
-        <hr className="border-blue-200 my-0.5" />
-
         {/* Date */}
-        <div className="flex items-end gap-1">
-          <span className="text-gray-400 text-[8px] whitespace-nowrap">DATE</span>
-          <span className="border-b border-gray-400 min-w-[100px] text-[8px]">{today}</span>
+        <div className="flex items-end gap-1 mb-1.5">
+          <span className="text-[8px] text-gray-500 font-semibold">Date</span>
+          <span className="border-b border-gray-500 text-[8px] text-gray-700 min-w-[110px] pb-px">{today}</span>
         </div>
 
-        {/* Payee + amount */}
-        <div className="flex items-end gap-1">
-          <span className="text-gray-400 text-[8px] whitespace-nowrap">PAY TO THE ORDER OF</span>
-          <div className="flex-1 border-b border-gray-400" />
-          <div className="border border-gray-400 bg-gray-50 px-2 py-0.5 text-[9px] min-w-[64px] text-right">$_______</div>
+        {/* Pay to + amount */}
+        <div className="flex items-end gap-1 mb-1">
+          <span className="text-[7.5px] text-gray-600 font-semibold whitespace-nowrap">Pay to the<br />order of</span>
+          <div className="flex-1 border-b-2 border-gray-600" />
+          <div className="border-2 border-gray-600 px-1.5 py-px text-[9px] font-bold min-w-[72px] text-center bg-white/60">$</div>
         </div>
 
         {/* Amount words */}
-        <div className="flex items-end gap-1">
-          <span className="text-gray-400 text-[8px]">AND</span>
-          <div className="flex-1 border-b border-gray-400" />
-          <span className="text-gray-400 text-[8px]">DOLLARS</span>
+        <div className="flex items-end gap-1 mb-1.5">
+          <div className="flex-1 border-b border-gray-500" />
+          <span className="text-[8px] text-gray-600 font-semibold whitespace-nowrap">Dollars</span>
         </div>
 
         {/* Remitter */}
-        <div className="flex items-end gap-1">
-          <span className="text-gray-400 text-[8px] whitespace-nowrap">PURCHASED BY (REMITTER)</span>
-          <div className="flex-1 border-b border-gray-400" />
+        <div className="flex items-end gap-1 mb-1.5">
+          <span className="text-[7.5px] text-gray-500 font-semibold whitespace-nowrap">Purchased by (Remitter)</span>
+          <div className="flex-1 border-b border-gray-500" />
         </div>
 
-        {/* Security block */}
-        <div className="bg-blue-50/60 border border-blue-200 rounded px-2 py-1 text-[7px] text-gray-500 text-center">
+        {/* Security notice */}
+        <div className="border border-[#1a3a6b]/20 bg-white/40 rounded px-2 py-1 text-[6.5px] text-gray-500 text-center mb-1.5">
           NON-NEGOTIABLE • PAYABLE IN U.S. FUNDS ONLY • VOID AFTER 90 DAYS<br />
-          Issued by an authorized officer of the bank. Contains security printing features.
+          Issued by authorized bank officer. This document contains security features.
         </div>
 
         {/* Memo + Signature */}
-        <div className="flex items-end gap-2 mt-auto">
-          <div className="flex items-end gap-1 flex-1">
-            <span className="text-gray-400 text-[7px]">MEMO / REF</span>
-            <span className="flex-1 border-b border-gray-400 text-[7px] text-gray-500">{checkData.memoDefault || ""}</span>
+        <div className="flex items-end gap-4 mt-auto mb-0.5">
+          <div className="flex items-end gap-1 w-2/5">
+            <span className="text-[7px] text-gray-500 font-semibold whitespace-nowrap">Memo</span>
+            <span className="flex-1 border-b border-gray-500 pb-px text-[7px] text-gray-600">{checkData.memoDefault || ""}</span>
           </div>
-          <div className="text-center border-b border-gray-400 min-w-[110px]">
-            <span className="text-[6px] text-gray-400 block">AUTHORIZED BANK OFFICER SIGNATURE</span>
+          <div className="flex-1 flex flex-col items-center">
+            <div className="w-full border-b border-gray-500" />
+            <span className="text-[6px] text-gray-400 mt-0.5">Authorized Bank Officer Signature</span>
           </div>
         </div>
 
-        <CheckBottomStrip micrLine={micrLine} />
+        <MicrStrip micrLine={micrLine} />
       </div>
     </div>
   );
@@ -206,71 +225,82 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
 
 /* ─────────────────────────────────────────────────────────────────────────
    PERSONAL CHECK PREVIEW
-   Name/address, bank name, date, payee, amount, memo + signature
    ───────────────────────────────────────────────────────────────────────── */
 function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
   const { checkData } = order;
   const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
-  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "2-digit", day: "2-digit" });
+  const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const fracRouting = checkData.routingNumber
+    ? `${checkData.routingNumber.slice(0, 4)}-${checkData.routingNumber.slice(4, 8)} / ${checkData.routingNumber.slice(8)}`
+    : "";
 
   return (
     <div
-      className="check-paper check-security-bg void-pattern border border-gray-300 rounded-sm w-full relative overflow-hidden"
-      style={{ aspectRatio: "8.5 / 3.5", fontFamily: "Arial, sans-serif" }}
+      className="relative w-full overflow-hidden border border-gray-400 rounded-sm"
+      style={{
+        aspectRatio: "8.5 / 3.5",
+        fontFamily: "'Arial', sans-serif",
+        background: "linear-gradient(120deg, #f0f5ea 0%, #ebf4eb 50%, #e8f3f0 100%)",
+      }}
       data-testid={`check-preview-${checkNumber}`}
     >
+      {/* Left accent */}
+      <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-[#2d5a1b]" />
+
       <VoidWatermark />
 
-      {/* Top dark bar */}
-      <div className="absolute top-0 left-0 right-0 h-5 bg-[#0f2d61] flex items-center justify-end px-3">
-        <span className="text-white text-[9px] font-bold">No. {String(checkNumber).padStart(4, "0")}</span>
-      </div>
-
-      <div className="absolute top-6 left-3 right-3 bottom-1 flex flex-col justify-between text-[9px]">
-        {/* Name + address */}
-        <div>
-          <div className="font-bold text-[10px] text-[#0f2d61]">{checkData.accountHolderName || "Account Holder"}</div>
-          <div className="text-gray-600">{checkData.address}</div>
-          <div className="text-gray-600">{[checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ")}</div>
+      <div className="absolute inset-0 left-3 flex flex-col px-3 py-2 text-[9px]">
+        {/* Row 1: Name/address + check number */}
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="font-bold text-[11px] text-[#2d5a1b] leading-tight">{checkData.accountHolderName || "Account Holder"}</div>
+            <div className="text-gray-700 leading-tight">{checkData.address}</div>
+            <div className="text-gray-700 leading-tight">{[checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ")}</div>
+          </div>
+          <div className="text-right shrink-0 ml-2">
+            <div className="font-bold text-[11px] text-gray-800">{String(checkNumber).padStart(4, "0")}</div>
+            {fracRouting && <div className="text-[7px] text-gray-500">{fracRouting}</div>}
+          </div>
         </div>
 
         {/* Date */}
-        <div className="flex justify-end">
-          <span className="text-gray-400 text-[8px] mr-1">DATE</span>
-          <span className="border-b border-gray-400 min-w-[80px] text-[8px]">{today}</span>
+        <div className="flex justify-end items-end gap-1 mt-1.5">
+          <span className="text-[8px] text-gray-500 font-semibold">Date</span>
+          <span className="border-b border-gray-500 text-[8px] text-gray-700 min-w-[110px] pb-px">{today}</span>
         </div>
 
-        {/* Payee + amount */}
-        <div className="flex items-end gap-1">
-          <span className="text-gray-400 text-[8px] whitespace-nowrap">PAY TO THE ORDER OF</span>
-          <div className="flex-1 border-b border-gray-400" />
-          <div className="border border-gray-400 bg-gray-50 px-2 py-0.5 text-[9px] min-w-[60px] text-right">$_______</div>
+        {/* Pay to + amount */}
+        <div className="flex items-end gap-1 mt-1.5">
+          <span className="text-[7.5px] text-gray-600 font-semibold whitespace-nowrap">Pay to the<br />order of</span>
+          <div className="flex-1 border-b-2 border-gray-600" />
+          <div className="border-2 border-gray-600 px-1.5 py-px text-[9px] font-bold min-w-[72px] text-center bg-white/60">$</div>
         </div>
 
         {/* Amount words */}
-        <div className="flex items-end gap-1">
-          <div className="flex-1 border-b border-gray-400" />
-          <span className="text-gray-400 text-[8px]">DOLLARS</span>
+        <div className="flex items-end gap-1 mt-1">
+          <div className="flex-1 border-b border-gray-500" />
+          <span className="text-[8px] text-gray-600 font-semibold whitespace-nowrap">Dollars</span>
         </div>
 
         {/* Bank */}
-        <div>
-          <div className="font-bold text-[9px] text-[#0f2d61]">{checkData.bankName || "Bank Name"}</div>
+        <div className="mt-1.5">
+          <div className="font-bold text-[9px] text-[#2d5a1b]">{checkData.bankName || "Bank Name"}</div>
           {checkData.bankAddress && <div className="text-[7px] text-gray-500">{checkData.bankAddress}</div>}
         </div>
 
         {/* Memo + Signature */}
-        <div className="flex items-end gap-2">
-          <div className="flex items-end gap-1 flex-1">
-            <span className="text-gray-400 text-[7px]">MEMO</span>
-            <span className="flex-1 border-b border-gray-400 text-[7px] text-gray-500">{checkData.memoDefault || ""}</span>
+        <div className="flex items-end gap-4 mt-auto mb-0.5">
+          <div className="flex items-end gap-1 w-2/5">
+            <span className="text-[7px] text-gray-500 font-semibold whitespace-nowrap">Memo</span>
+            <span className="flex-1 border-b border-gray-500 pb-px text-[7px] text-gray-600">{checkData.memoDefault || ""}</span>
           </div>
-          <div className="flex-1 text-center border-b border-gray-400">
-            <span className="text-[6px] text-gray-400 block">AUTHORIZED SIGNATURE</span>
+          <div className="flex-1 flex flex-col items-center">
+            <div className="w-full border-b border-gray-500" />
+            <span className="text-[6px] text-gray-400 mt-0.5">Authorized Signature</span>
           </div>
         </div>
 
-        <CheckBottomStrip micrLine={micrLine} />
+        <MicrStrip micrLine={micrLine} />
       </div>
     </div>
   );
