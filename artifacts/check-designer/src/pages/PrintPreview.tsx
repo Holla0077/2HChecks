@@ -98,23 +98,6 @@ function ChemWarn() {
   );
 }
 
-/** VOID pantograph watermark */
-function VoidBg() {
-  return (
-    <div style={{
-      position: "absolute", inset: 0,
-      display: "flex", alignItems: "center", justifyContent: "center",
-      pointerEvents: "none", userSelect: "none",
-      transform: "rotate(-14deg)",
-      opacity: 0.055,
-    }}>
-      <span style={{ fontSize: "clamp(20px,5vw,46px)", fontWeight: 900, color: "#172850",
-        letterSpacing: "0.35em", whiteSpace: "nowrap" }}>
-        VOID  VOID  VOID  VOID  VOID
-      </span>
-    </div>
-  );
-}
 
 /** MICR bottom band — reserved zone, no design elements above here */
 function MicrBand({ micrLine }: { micrLine: string }) {
@@ -134,8 +117,8 @@ function MicrBand({ micrLine }: { micrLine: string }) {
           position: "absolute", top: top(19), left: 0, right: 0,
           textAlign: "center",
           fontFamily: "'MICR E13B', 'Share Tech Mono', 'Courier New', Courier, monospace",
-          fontSize: "0.88em",
-          letterSpacing: "0.16em",
+          fontSize: "1.1em",
+          letterSpacing: "0.18em",
           color: "#0a0a0c",
           lineHeight: 1,
           fontWeight: "normal",
@@ -173,7 +156,7 @@ function CheckPaper({
         aspectRatio: "8.5 / 3.5",
         overflow: "hidden",
         fontFamily: "Georgia, 'Times New Roman', serif",
-        fontSize: "clamp(7px, 1.1vw, 12px)",
+        fontSize: "clamp(10px, 1.6vw, 16px)",
         border: "0.8px solid #9ca3af",
         borderRadius: "1px",
         background: tint,
@@ -183,7 +166,6 @@ function CheckPaper({
         `,
       }}
     >
-      <VoidBg />
       {children}
     </div>
   );
@@ -241,9 +223,10 @@ function BusinessCheckPreview({ order, checkNumber }: { order: SavedOrder; check
       <Label atX={364} atY={197} color="#777">Date</Label>
       <Rule fromLeft={390} fromRight={594} atY={192} />
 
-      {/* ── Pay to ── */}
-      <Label atX={18} atY={177} color="#777">Pay to the Order of</Label>
-      <Rule fromLeft={130} fromRight={482} atY={170} />
+      {/* ── Pay to the / Order of (two lines) ── */}
+      <Label atX={18} atY={177} color="#777">Pay to the</Label>
+      <Label atX={18} atY={164} color="#777">Order of</Label>
+      <Rule fromLeft={72} fromRight={482} atY={158} />
 
       {/* ── Amount box ── */}
       <div style={{
@@ -333,9 +316,10 @@ function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; check
       <Label atX={370} atY={183} color="#777">Date</Label>
       <Rule fromLeft={393} fromRight={594} atY={177} />
 
-      {/* ── Pay to the Order of ── */}
-      <Label atX={18} atY={162} color="#777">Pay to the Order of</Label>
-      <Rule fromLeft={130} fromRight={472} atY={156} />
+      {/* ── Pay to the / order of (two lines, matching real check) ── */}
+      <Label atX={18} atY={170} color="#777">Pay to the</Label>
+      <Label atX={18} atY={156} color="#777">order of</Label>
+      <Rule fromLeft={68} fromRight={472} atY={150} />
 
       {/* ── Amount box ── */}
       <div style={{
