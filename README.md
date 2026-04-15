@@ -19,6 +19,10 @@ A React-based web application for designing and printing professional checks in 
 - 📏 **Precise Alignment** – Fine-tune positioning for perfect printing results
 - 📑 **PDF Export** – Download checks as print-ready PDF files
 
+### Print Modes
+- 🏦 **Print Blank on Check Paper** – Outputs only check data (text, MICR line, signature, logo) with transparent background for printing on pre-printed check stock
+- 📱 **Print with Background** – Includes full check design with colored background options (Light Blue, Light Yellow, Light Green) for printing on plain paper—perfect for mobile check deposits
+
 ### Management
 - 👥 **Payee Database** – Save and quickly select frequent recipients
 - 📊 **Check Register** – Track all issued checks with running balance
@@ -33,6 +37,12 @@ Try it on Replit: [Design & Print Studio](https://replit.com/@ecosystem09/Design
 | Personal Check | Business Check | Cashier's Check |
 |:---:|:---:|:---:|
 | ![Personal](screenshots/personal.png) | ![Business](screenshots/business.png) | ![Cashiers](screenshots/cashiers.png) |
+
+### Print Mode Examples
+
+| Blank on Check Paper | Light Blue Background | Light Yellow Background | Light Green Background |
+|:---:|:---:|:---:|:---:|
+| ![Blank](screenshots/print-blank.png) | ![Blue](screenshots/print-blue.png) | ![Yellow](screenshots/print-yellow.png) | ![Green](screenshots/print-green.png) |
 
 ## 🛠️ Tech Stack
 
