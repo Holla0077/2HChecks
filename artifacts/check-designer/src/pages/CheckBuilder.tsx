@@ -1,3 +1,5 @@
+import { usePrintOptions } from "@/hooks/usePrintOptions";
+import { PrintModeSelector } from "@/components/PrintModeSelector";
 import { useState, useEffect, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useForm } from "react-hook-form";
@@ -47,6 +49,7 @@ export default function CheckBuilder() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const { toast } = useToast();
+  const printOptions = usePrintOptions();
   const logoInputRef = useRef<HTMLInputElement>(null);
   const sigInputRef = useRef<HTMLInputElement>(null);
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>();
@@ -462,6 +465,23 @@ export default function CheckBuilder() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Print Options */}
+<Card>
+  <CardHeader className="pb-3">
+    <CardTitle className="text-base">Print Options</CardTitle>
+    <CardDescription>Choose how your check will be printed</CardDescription>
+  </CardHeader>
+  <CardContent>
+    <PrintModeSelector
+      printMode={printOptions.printMode}
+      setPrintMode={printOptions.setPrintMode}
+      backgroundColor={printOptions.backgroundColor}
+      setBackgroundColor={printOptions.setBackgroundColor}
+      backgroundColors={printOptions.backgroundColors}
+    />
+  </CardContent>
+</Card>
 
           {/* Security notice */}
           <Card className="border-blue-200 bg-blue-50/50">
