@@ -74,11 +74,12 @@ export function maskAccountNumber(account: string): string {
  *   ⑆ (Transit) → ": "  (colon — matches how real checks show the transit delimiter)
  *   ⑉ (On-Us)   → " :"  (colon — on-us delimiter)
  */
-export function sanitizeMicrForDisplay(line: string): string {
+export function sanitizeMicr(line: string): string {
   return line
-    .replace(/⑆/g, "\u204F")   // ⁏ reversed semicolon — closer to MICR bracket
-    .replace(/⑉/g, "\u2E2E")   // ⸮ reversed question mark — closer to MICR on-us
-    .replace(/⑈/g, "\u00A4");  // ¤ currency sign — rarely used
+    .replace(/⑆/g, "C")   // Transit
+    .replace(/⑉/g, "D")   // On-Us
+    .replace(/⑈/g, "B")   // Amount
+    .replace(/⑇/g, "A");  // Dash
 }
 
 /**
@@ -108,5 +109,6 @@ export function getMicrFontLine(line: string): string {
     .replace(/⑆/g, "C")
     .replace(/⑉/g, "D")
     .replace(/⑈/g, "B")
-    .replace(/\s/g, " ");   // keep spaces as spaces
+    .replace(/⑇/g, "A")
+    .replace(/\s/g, " ");
 }

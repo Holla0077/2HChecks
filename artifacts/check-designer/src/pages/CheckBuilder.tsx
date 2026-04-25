@@ -10,14 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { Badge } from "@/components/ui/badge";
-import { createEmptyCheckData, saveOrder, CHECK_TEMPLATES, type CheckData } from "@/lib/checkTypes";
-import { validateRoutingNumber, displayRoutingNumber } from "@/lib/micrGenerator";
+import { createEmptyCheckData, saveOrder, CHECK_TEMPLATES, type CheckData, getSavedOrders, updateOrder } from "@/lib/checkTypes";
+import { validateRoutingNumber } from "@/lib/micrGenerator";
 import { useToast } from "@/hooks/use-toast";
+import { SimpleMicrEditor } from '@/components/SimpleMicrEditor';
+import { FillableFieldsEditor } from '@/components/FillableFieldsEditor';
 
 const checkSchema = z.object({
   accountHolderName: z.string().min(1, "Name is required"),
@@ -48,6 +47,7 @@ type CheckFormValues = z.infer<typeof checkSchema>;
 export default function CheckBuilder() {
   const [, setLocation] = useLocation();
   const search = useSearch();
+  const params = new URLSearchParams(search);
   const { toast } = useToast();
   const printOptions = usePrintOptions();
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -55,8 +55,19 @@ export default function CheckBuilder() {
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>();
   const [sigDataUrl, setSigDataUrl] = useState<string | undefined>();
   const [routingValid, setRoutingValid] = useState<boolean | null>(null);
+  const [customMicrFormat, setCustomMicrFormat] = useState<string | null>(null);
 
-  const params = new URLSearchParams(search);
+  // Fillable fields for business/cashier's checks
+  const [payeeName, setPayeeName] = useState('');
+  const [amountNumeric, setAmountNumeric] = useState('');
+  const [amountWords, setAmountWords] = useState('');
+  const [checkDate, setCheckDate] = useState('');
+  const [customFractionalRouting, setCustomFractionalRouting] = useState('');
+
+  // Edit mode detection
+  const editId = params.get("edit");
+  const isEditing = !!editId;
+
   const templateParam = params.get("template") ?? "business-3up";
 
   const form = useForm<CheckFormValues>({
@@ -68,6 +79,57 @@ export default function CheckBuilder() {
     },
   });
 
+  // Load existing order data for editing
+  useEffect(() => {
+    if (!editId) return;
+    const orders = getSavedOrders();
+    const order = orders.find(o => o.id === editId);
+    if (!order) {
+      toast({ title: "Order not found", variant: "destructive" });
+      setLocation("/");
+      return;
+    }
+    const data = order.checkData;
+    
+    // Reset form with saved values
+    form.reset({
+      accountHolderName: data.accountHolderName,
+      address: data.address,
+      city: data.city,
+      state: data.state,
+      zip: data.zip,
+      bankName: data.bankName,
+      bankAddress: data.bankAddress || "",
+      routingNumber: data.routingNumber,
+      accountNumber: data.accountNumber,
+      startingCheckNumber: data.startingCheckNumber,
+      checkType: data.checkType,
+      memoDefault: data.memoDefault || "",
+      quantity: data.quantity,
+      templateId: data.templateId,
+    });
+    
+    // Restore images
+    setLogoDataUrl(data.logoDataUrl);
+    setSigDataUrl(data.signatureDataUrl);
+    
+    // Restore print options
+    printOptions.setPrintMode(data.printMode || 'blank');
+    printOptions.setBackgroundColor(data.backgroundColor || '#E8F4FD');
+    
+    // Restore custom MICR
+    setCustomMicrFormat(data.customMicrFormat || null);
+    
+    // Restore fillable fields
+    setPayeeName(data.payeeName || '');
+    setAmountNumeric(data.amountNumeric || '');
+    setAmountWords(data.amountWords || '');
+    setCheckDate(data.date || '');
+    setCustomFractionalRouting(data.customFractionalRouting || '');
+    
+  }, [editId]);
+
+  // Sync template selection with check type
   useEffect(() => {
     const template = CHECK_TEMPLATES.find((t) => t.id === templateParam);
     if (template) {
@@ -102,15 +164,29 @@ export default function CheckBuilder() {
   function onSubmit(values: CheckFormValues) {
     const checkData: CheckData = {
       ...values,
-      id: crypto.randomUUID(),
-      createdAt: new Date().toISOString(),
+      id: isEditing && editId ? editId : crypto.randomUUID(),
+      createdAt: isEditing ? (getSavedOrders().find(o => o.id === editId)?.checkData.createdAt || new Date().toISOString()) : new Date().toISOString(),
       logoDataUrl,
       signatureDataUrl: sigDataUrl,
       bankAddress: values.bankAddress ?? "",
       memoDefault: values.memoDefault ?? "",
+      printMode: printOptions.printMode,
+      backgroundColor: printOptions.backgroundColor,
+      customMicrFormat: customMicrFormat || undefined,
+      payeeName: values.checkType === 'personal' ? undefined : payeeName,
+      amountNumeric: values.checkType === 'personal' ? undefined : amountNumeric,
+      amountWords: values.checkType === 'personal' ? undefined : amountWords,
+      date: values.checkType === 'personal' ? undefined : checkDate,
+      customFractionalRouting: customFractionalRouting || undefined,
     };
-    saveOrder(checkData, "draft");
-    toast({ title: "Check order saved!", description: "You can now preview and generate the PDF." });
+
+    if (isEditing && editId) {
+      updateOrder(editId, checkData);
+      toast({ title: "Check updated!", description: "Your changes have been saved." });
+    } else {
+      saveOrder(checkData, "draft");
+      toast({ title: "Check order saved!", description: "You can now preview and generate the PDF." });
+    }
     setLocation("/preview/latest");
   }
 
@@ -124,8 +200,12 @@ export default function CheckBuilder() {
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <div>
-          <h1 className="text-2xl font-bold" data-testid="text-builder-title">Check Builder</h1>
-          <p className="text-muted-foreground text-sm">Fill in your account and bank details</p>
+          <h1 className="text-2xl font-bold" data-testid="text-builder-title">
+            {isEditing ? "Edit Check" : "Check Builder"}
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            {isEditing ? "Modify your saved check details" : "Fill in your account and bank details"}
+          </p>
         </div>
       </div>
 
@@ -137,9 +217,20 @@ export default function CheckBuilder() {
               <p className="text-sm font-semibold">Template: {selectedTemplate?.name ?? "None selected"}</p>
               <p className="text-xs text-muted-foreground">{selectedTemplate?.description}</p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => setLocation("/templates")} data-testid="button-change-template">
-              Change
-            </Button>
+            <Button
+  variant="outline"
+  size="sm"
+  onClick={() => setLocation("/templates")}
+  data-testid="button-change-template"
+  disabled={isEditing}   // ← lock when editing
+>
+  Change
+</Button>
+{isEditing && (
+  <p className="text-xs text-amber-600 mt-1">
+    Template cannot be changed when editing.
+  </p>
+)}
           </div>
         </CardContent>
       </Card>
@@ -314,27 +405,36 @@ export default function CheckBuilder() {
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <FormField
-                  control={form.control}
-                  name="checkType"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Check Type</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
-                        <FormControl>
-                          <SelectTrigger data-testid="select-check-type">
-                            <SelectValue placeholder="Select type" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="business">Business</SelectItem>
-                          <SelectItem value="cashier">Cashier's Check</SelectItem>
-                          <SelectItem value="personal">Personal</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+  control={form.control}
+  name="checkType"
+  render={({ field }) => (
+    <FormItem>
+      <FormLabel>Check Type</FormLabel>
+      <Select
+        onValueChange={field.onChange}
+        value={field.value}
+        disabled={isEditing}   // ← lock when editing
+      >
+        <FormControl>
+          <SelectTrigger data-testid="select-check-type">
+            <SelectValue placeholder="Select type" />
+          </SelectTrigger>
+        </FormControl>
+        <SelectContent>
+          <SelectItem value="business">Business</SelectItem>
+          <SelectItem value="cashier">Cashier's Check</SelectItem>
+          <SelectItem value="personal">Personal</SelectItem>
+        </SelectContent>
+      </Select>
+      {isEditing && (
+        <FormDescription className="text-xs text-amber-600">
+          Check type cannot be changed when editing.
+        </FormDescription>
+      )}
+      <FormMessage />
+    </FormItem>
+  )}
+/>
                 <FormField
                   control={form.control}
                   name="startingCheckNumber"
@@ -466,22 +566,46 @@ export default function CheckBuilder() {
             </CardContent>
           </Card>
 
+          {/* MICR Editor */}
+          <SimpleMicrEditor
+            routingNumber={form.watch('routingNumber')}
+            accountNumber={form.watch('accountNumber')}
+            checkNumber={form.watch('startingCheckNumber')}
+            checkType={form.watch('checkType')}
+            onCustomFormatChange={setCustomMicrFormat}
+          />
+
+          {/* Fillable Fields (only for business/cashier's) */}
+          <FillableFieldsEditor
+            checkType={form.watch('checkType')}
+            payeeName={payeeName}
+            setPayeeName={setPayeeName}
+            amountNumeric={amountNumeric}
+            setAmountNumeric={setAmountNumeric}
+            amountWords={amountWords}
+            setAmountWords={setAmountWords}
+            date={checkDate}
+            setDate={setCheckDate}
+            customFractionalRouting={customFractionalRouting}
+            setCustomFractionalRouting={setCustomFractionalRouting}
+          />
+
           {/* Print Options */}
-<Card>
-  <CardHeader className="pb-3">
-    <CardTitle className="text-base">Print Options</CardTitle>
-    <CardDescription>Choose how your check will be printed</CardDescription>
-  </CardHeader>
-  <CardContent>
-    <PrintModeSelector
-      printMode={printOptions.printMode}
-      setPrintMode={printOptions.setPrintMode}
-      backgroundColor={printOptions.backgroundColor}
-      setBackgroundColor={printOptions.setBackgroundColor}
-      backgroundColors={printOptions.backgroundColors}
-    />
-  </CardContent>
-</Card>
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Print Options</CardTitle>
+              <CardDescription>Choose how your check will be printed</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PrintModeSelector
+                printMode={printOptions.printMode}
+                setPrintMode={printOptions.setPrintMode}
+                backgroundColor={printOptions.backgroundColor}
+                setBackgroundColor={printOptions.setBackgroundColor}
+                backgroundColors={printOptions.backgroundColors}
+              />
+            </CardContent>
+          </Card>
 
           {/* Security notice */}
           <Card className="border-blue-200 bg-blue-50/50">
@@ -489,7 +613,7 @@ export default function CheckBuilder() {
               <div className="flex gap-2">
                 <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                 <p className="text-xs text-blue-700">
-                  Security features are automatically applied: watermark background, VOID pantograph, microprint border, and chemical wash warning text.
+                  Security features are automatically applied: watermark background, microprint border, and chemical wash warning text.
                 </p>
               </div>
             </CardContent>
@@ -498,7 +622,7 @@ export default function CheckBuilder() {
           <div className="flex gap-3">
             <Button type="submit" size="lg" className="flex-1" data-testid="button-save-and-preview">
               <Eye className="w-4 h-4 mr-2" />
-              Save & Preview
+              {isEditing ? "Save Changes" : "Save & Preview"}
             </Button>
             <Button type="button" variant="outline" size="lg" onClick={() => setLocation("/")} data-testid="button-cancel">
               Cancel

@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { getSavedOrders, updateOrderStatus, type SavedOrder, CHECK_TEMPLATES } from "@/lib/checkTypes";
 import { generateCheckPdf, downloadPdf } from "@/lib/pdfGenerator";
-import { generateMicrLine, getMicrFontLine } from "@/lib/micrGenerator";
+import { generateMicrLine } from "@/lib/micrGenerator";
 import { useToast } from "@/hooks/use-toast";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -37,8 +37,6 @@ function left(xPt: number, checkW = 612): string {
 
 /**
  * Thin horizontal rule rendered as a 1px div.
- * fromLeft / fromRight are x-coordinates (pts from check's left edge, 0–612).
- * CSS `right` = distance from the container's right edge = left(612 - fromRight).
  */
 function Rule({
   fromLeft, fromRight, atY, color = "rgba(100,102,106,0.55)", height = "0.7px",
@@ -71,7 +69,7 @@ function Label({ children, atX, atY, size = "0.52em", color = "#666" }: {
   );
 }
 
-/** Microprint strip — tiny repeating security text */
+/** Microprint strip */
 function Microprint() {
   const text = "AUTHORIZED CHECK  •  VOID IF ALTERED  •  ORIGINAL DOCUMENT  •  ";
   return (
@@ -98,25 +96,24 @@ function ChemWarn() {
   );
 }
 
-
-/** MICR bottom band — reserved zone, no design elements above here */
-function MicrBand({ micrLine }: { micrLine: string }) {
+/** MICR bottom band – left-aligned for personal, centered otherwise */
+function MicrBand({ micrLine, checkType }: { micrLine: string; checkType: string }) {
+  const isPersonal = checkType === 'personal';
   return (
     <>
-      {/* Thin rule at top of MICR band */}
       <div style={{
         position: "absolute", top: top(45), left: 0, right: 0,
         height: "0.5px", background: "rgba(140,142,148,0.4)",
       }} />
       <Microprint />
-      {/* MICR line — rendered in the real MICR E-13B font.
-          Character map: C=Transit(⑆)  D=On-Us(⑉)  0-9=digits */}
       <div
         data-testid="text-micr-line"
         style={{
-          position: "absolute", top: top(19), left: 0, right: 0,
-          textAlign: "center",
-          fontFamily: "'MICR E13B', 'Share Tech Mono', 'Courier New', Courier, monospace",
+          position: "absolute", top: top(19),
+          left: isPersonal ? '3.5%' : 0,
+          right: isPersonal ? undefined : 0,
+          textAlign: isPersonal ? 'left' : 'center',
+          fontFamily: "'MICR E13B', 'Courier New', monospace",
           fontSize: "1.1em",
           letterSpacing: "0.18em",
           color: "#0a0a0c",
@@ -124,7 +121,7 @@ function MicrBand({ micrLine }: { micrLine: string }) {
           fontWeight: "normal",
         }}
       >
-        {getMicrFontLine(micrLine)}
+        {micrLine}
       </div>
       <ChemWarn />
     </>
@@ -132,15 +129,16 @@ function MicrBand({ micrLine }: { micrLine: string }) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
-   ABA FRACTIONAL ROUTING NUMBER (top-right of check)
+   ABA FRACTIONAL ROUTING (respects customFractionalRouting)
    ──────────────────────────────────────────────────────────────────────────── */
-function abaFraction(routing: string): string {
+function abaFraction(routing: string, custom?: string): string {
+  if (custom && custom.trim().length > 0) return custom.trim();
   if (!routing || routing.length < 9) return "";
   return `${routing.slice(0, 2)}-${routing.slice(2, 4)}${routing.slice(4, 8)} / ${routing.slice(8)}`;
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
-   CHECK PAPER wrapper — pale security-tinted background
+   CHECK PAPER wrapper
    ──────────────────────────────────────────────────────────────────────────── */
 function CheckPaper({
   children, tint = "#edf2fb", testId,
@@ -176,100 +174,137 @@ function CheckPaper({
    ──────────────────────────────────────────────────────────────────────────── */
 function BusinessCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
   const { checkData } = order;
-  const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
-  const frac = abaFraction(checkData.routingNumber);
+  const micrLine = checkData.customMicrFormat
+    ? checkData.customMicrFormat
+    : generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
+  const frac = abaFraction(checkData.routingNumber, checkData.customFractionalRouting);
   const csz  = [checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ");
 
   return (
     <CheckPaper tint="#edf2fb" testId={`check-preview-${checkNumber}`}>
 
-      {/* ── Logo (top-left, if provided) ── */}
-      {checkData.logoDataUrl && (
-        <img src={checkData.logoDataUrl} alt="Logo" style={{
-          position: "absolute", top: top(220), left: left(18),
-          height: "13%", width: "auto", objectFit: "contain",
-        }} />
-      )}
+      {/* ── Header Row ── */}
 
-      {/* ── Name & address (top-left) ── */}
+      {/* Company Name (0.5", 3.0") */}
       <span style={{
-        position: "absolute", top: top(228), left: left(checkData.logoDataUrl ? 68 : 18),
+        position: "absolute", top: top(216), left: left(36),
         fontWeight: "bold", fontSize: "0.85em", color: "#162e52", whiteSpace: "nowrap",
       }}>
-        {checkData.accountHolderName || "Business Name"}
+        {checkData.accountHolderName || "Company Name"}
       </span>
-      <Label atX={checkData.logoDataUrl ? 68 : 18} atY={215} color="#333">
-        {checkData.address}
-      </Label>
-      <Label atX={checkData.logoDataUrl ? 68 : 18} atY={205} color="#333">{csz}</Label>
+      {/* Company Address */}
+      <Label atX={36} atY={202} color="#333">{checkData.address}</Label>
+      <Label atX={36} atY={189} color="#333">{csz}</Label>
 
-      {/* ── Check number + ABA fraction (top-right) ── */}
+      {/* Bank Name (centered at 4.25", 3.0") */}
+      {checkData.bankName && (
+        <div style={{
+          position: "absolute", top: top(216), left: 0, right: 0,
+          textAlign: "center", fontWeight: "bold", fontSize: "0.85em", color: "#162e52",
+        }}>
+          {checkData.bankName}
+        </div>
+      )}
+      {/* Bank Address */}
+      {checkData.bankAddress && (
+        <div style={{
+          position: "absolute", top: top(202), left: 0, right: 0,
+          textAlign: "center", fontSize: "0.52em", color: "#888",
+        }}>
+          {checkData.bankAddress}
+        </div>
+      )}
+
+      {/* Check Number (7.5", 3.0") — right-aligned */}
       <span style={{
-        position: "absolute", top: top(228), right: left(18),
+        position: "absolute", top: top(216), right: left(36),
         fontWeight: "bold", fontSize: "0.85em", color: "#111",
       }}>
         {String(checkNumber).padStart(4, "0")}
       </span>
       {frac && (
         <span style={{
-          position: "absolute", top: top(215), right: left(18),
+          position: "absolute", top: top(202), right: left(36),
           fontSize: "0.50em", color: "#777",
         }}>
           {frac}
         </span>
       )}
 
-      {/* ── Date line ── */}
-      <Label atX={364} atY={197} color="#777">Date</Label>
-      <Rule fromLeft={390} fromRight={594} atY={192} />
+      {/* ── Middle Section: Transaction Details ── */}
 
-      {/* ── Pay to the / Order of (two lines) ── */}
-      <Label atX={18} atY={177} color="#777">Pay to the</Label>
-      <Label atX={18} atY={164} color="#777">Order of</Label>
-      <Rule fromLeft={72} fromRight={482} atY={158} />
+      {/* Date (right-side: 6.5", 2.5") */}
+      <Label atX={468} atY={180} color="#777">Date</Label>
+      <Rule fromLeft={496} fromRight={576} atY={176} />
+      {checkData.date && (
+        <span style={{
+          position: "absolute", top: top(176), left: left(496),
+          fontSize: "0.52em", color: "#000",
+        }}>
+          {checkData.date}
+        </span>
+      )}
+      {/* Pay to the / order of */}
 
-      {/* ── Amount box ── */}
-      <div style={{
-        position: "absolute", top: top(180), left: left(484), right: left(18),
-        height: "7%", border: "0.7px solid #9ca3af",
-        background: "rgba(245,247,252,0.9)", display: "flex", alignItems: "center",
-        paddingLeft: "2%",
-      }}>
-        <span style={{ fontWeight: "bold", fontSize: "0.78em" }}>$</span>
-      </div>
-
-      {/* ── Amount in words ── */}
-      <Rule fromLeft={18} fromRight={482} atY={150} />
-      <Label atX={485} atY={155} color="#777">Dollars</Label>
-
-      {/* ── Bank name ── */}
-      <span style={{
-        position: "absolute", top: top(133), left: left(18),
-        fontWeight: "bold", fontSize: "0.72em", color: "#162e52",
-      }}>
-        {checkData.bankName || "Bank Name"}
-      </span>
-      {checkData.bankAddress && (
-        <Label atX={18} atY={122} color="#888" size="0.50em">{checkData.bankAddress}</Label>
+      {/* Pay to the / Order of (0.5", 2.0") */}
+      <Label atX={36} atY={144} color="#777">Pay to the Order of</Label>
+      {/* Payee Line */}
+      <Rule fromLeft={36} fromRight={468} atY={132} />
+      {checkData.payeeName && (
+        <span style={{
+          position: "absolute", top: top(134), left: left(36),
+          fontSize: "0.52em", color: "#000",
+        }}>
+          {checkData.payeeName}
+        </span>
       )}
 
-      {/* ── Thin separator ── */}
-      <Rule fromLeft={18} fromRight={594} atY={110} color="rgba(160,162,168,0.4)" />
-
-      {/* ── Memo line ── */}
-      <Label atX={18} atY={102} color="#888">Memo</Label>
-      <span style={{
-        position: "absolute", top: top(102), left: left(52), fontSize: "0.52em", color: "#555",
+      {/* Amount Box (7.0", 2.0") */}
+      <div style={{
+        position: "absolute", top: top(130), left: left(504), right: left(36),
+        height: "8%", border: "0.7px solid #9ca3af",
+        background: "rgba(245,247,252,0.9)", display: "flex", alignItems: "center",
+        paddingLeft: "1.5%",
       }}>
-        {checkData.memoDefault || ""}
-      </span>
-      <Rule fromLeft={50} fromRight={285} atY={96} />
+        <span style={{ fontWeight: "bold", fontSize: "0.78em" }}>$</span>
+        {checkData.amountNumeric && (
+          <span style={{ fontWeight: "bold", fontSize: "0.78em", marginLeft: '4px' }}>
+            {checkData.amountNumeric}
+          </span>
+        )}
+      </div>
 
-      {/* ── Signature line ── */}
-      <Rule fromLeft={340} fromRight={594} atY={96} />
-      <Label atX={368} atY={88} color="#999" size="0.44em">Authorized Signature</Label>
+      {/* Legal Amount line (0.5", 1.6") with DOLLARS */}
+      <Rule fromLeft={36} fromRight={468} atY={115} />
+      <Label atX={472} atY={117} color="#777">DOLLARS</Label>
+      {checkData.amountWords && (
+        <span style={{
+          position: "absolute", top: top(117), left: left(36),
+          fontSize: "0.52em", color: "#000",
+        }}>
+          {checkData.amountWords}
+        </span>
+      )}
 
-      <MicrBand micrLine={micrLine} />
+      {/* ── Lower-Middle Section ── */}
+
+      {/* Signature Line (5.5", 0.7") */}
+      <Rule fromLeft={396} fromRight={576} atY={50} />
+      <Label atX={420} atY={40} color="#999" size="0.44em">Authorized Signature</Label>
+
+      {/* Memo Line (0.5", 0.7") */}
+      <Label atX={36} atY={50} color="#888">Memo</Label>
+      <Rule fromLeft={76} fromRight={300} atY={50} />
+      {checkData.memoDefault && (
+        <span style={{
+          position: "absolute", top: top(52), left: left(76),
+          fontSize: "0.52em", color: "#555",
+        }}>
+          {checkData.memoDefault}
+        </span>
+      )}
+
+      <MicrBand micrLine={micrLine} checkType={checkData.checkType} />
     </CheckPaper>
   );
 }
@@ -279,14 +314,16 @@ function BusinessCheckPreview({ order, checkNumber }: { order: SavedOrder; check
    ──────────────────────────────────────────────────────────────────────────── */
 function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
   const { checkData } = order;
-  const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
-  const frac = abaFraction(checkData.routingNumber);
+  const micrLine = checkData.customMicrFormat
+    ? checkData.customMicrFormat
+    : generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
+  const frac = abaFraction(checkData.routingNumber, checkData.customFractionalRouting);
   const csz  = [checkData.city, checkData.state, checkData.zip].filter(Boolean).join(", ");
 
   return (
     <CheckPaper tint="#eef4ee" testId={`check-preview-${checkNumber}`}>
 
-      {/* ── Name & address (top-left) ── */}
+      {/* Name & address */}
       <span style={{
         position: "absolute", top: top(228), left: left(18),
         fontWeight: "bold", fontSize: "0.85em", color: "#1a2a1a", whiteSpace: "nowrap",
@@ -296,7 +333,7 @@ function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; check
       <Label atX={18} atY={215} color="#333">{checkData.address}</Label>
       <Label atX={18} atY={205} color="#333">{csz}</Label>
 
-      {/* ── Check number + ABA fraction (top-right) ── */}
+      {/* Check number & fractional routing */}
       <span style={{
         position: "absolute", top: top(228), right: left(18),
         fontWeight: "bold", fontSize: "0.82em", color: "#111",
@@ -312,18 +349,18 @@ function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; check
         </span>
       )}
 
-      {/* ── Date line (right side) ── */}
+      {/* Date line */}
       <Label atX={370} atY={183} color="#777">Date</Label>
       <Rule fromLeft={393} fromRight={594} atY={177} />
 
-      {/* ── Pay to the / order of (two lines, matching real check) ── */}
-      <Label atX={18} atY={170} color="#777">Pay to the</Label>
-      <Label atX={18} atY={156} color="#777">order of</Label>
-      <Rule fromLeft={68} fromRight={472} atY={150} />
+      {/* Pay to the / order of */}
+      <Label atX={18} atY={162} color="#777">Pay to the</Label>
+      <Label atX={18} atY={148} color="#777">order of</Label>
+      <Rule fromLeft={68} fromRight={472} atY={144} />
 
-      {/* ── Amount box ── */}
+      {/* Amount box */}
       <div style={{
-        position: "absolute", top: top(165), left: left(474), right: left(18),
+        position: "absolute", top: top(139), left: left(474), right: left(18),
         height: "6.5%", border: "0.7px solid #9ca3af",
         background: "rgba(245,248,245,0.9)", display: "flex", alignItems: "center",
         paddingLeft: "2%",
@@ -331,49 +368,43 @@ function PersonalCheckPreview({ order, checkNumber }: { order: SavedOrder; check
         <span style={{ fontWeight: "bold", fontSize: "0.78em" }}>$</span>
       </div>
 
-      {/* ── Amount words ── */}
-      <Rule fromLeft={18} fromRight={472} atY={137} />
-      <Label atX={475} atY={142} color="#777">Dollars</Label>
+      {/* Amount in words */}
+      <Rule fromLeft={18} fromRight={472} atY={124} />
+      <Label atX={475} atY={128} color="#777">Dollars</Label>
 
-      {/* ── Bank name — left-aligned, directly above the "For" line ── */}
+      {/* Bank name */}
       <div style={{
-        position: "absolute", top: top(110), left: left(18),
+        position: "absolute", top: top(100), left: left(18),
         fontWeight: "bold", fontSize: "0.75em", color: "#1a2a1a",
         letterSpacing: "0.01em",
       }}>
         {checkData.bankName || "Bank Name"}
       </div>
 
-      {/* ── Signature ── */}
-      <Rule fromLeft={316} fromRight={594} atY={88} />
-      <Label atX={344} atY={80} color="#999" size="0.44em">Authorized Signature</Label>
+      {/* Memo & Signature (same line, y=60) */}
+      <Label atX={18} atY={60} color="#888">Memo</Label>
+      <Rule fromLeft={50} fromRight={285} atY={56} />
+      <Rule fromLeft={316} fromRight={594} atY={56} />
+      <Label atX={344} atY={48} color="#999" size="0.44em">Authorized Signature</Label>
 
-      <MicrBand micrLine={micrLine} />
+      <MicrBand micrLine={micrLine} checkType={checkData.checkType} />
     </CheckPaper>
   );
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
    CASHIER'S CHECK PREVIEW
-   Layout mirrors real cashier's checks:
-     • Warning banner at very top
-     • Large bank name header
-     • Check number top-right
-     • DATE line right side
-     • PAY TO THE ORDER OF (uppercase) + amount box
-     • Amount words line
-     • "CASHIER'S CHECK" bold label in body
-     • Indemnity security text below label
-     • Authorized Signature on right (same height as security text)
    ──────────────────────────────────────────────────────────────────────────── */
 function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkNumber: number }) {
   const { checkData } = order;
-  const micrLine = generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
+  const micrLine = checkData.customMicrFormat
+    ? checkData.customMicrFormat
+    : generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkNumber);
 
   return (
     <CheckPaper tint="#edf0f8" testId={`check-preview-${checkNumber}`}>
 
-      {/* ── Warning banner (very top, centered) ── */}
+      {/* Warning banner */}
       <div style={{
         position: "absolute", top: top(248), left: 0, right: 0,
         textAlign: "center", fontSize: "0.38em", letterSpacing: "0.08em",
@@ -382,7 +413,7 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
         WARNING: THIS DOCUMENT HAS SECURITY FEATURES IN THE PAPER
       </div>
 
-      {/* ── Bank name — large, centred header ── */}
+      {/* Bank name (large, centred) */}
       <div style={{
         position: "absolute", top: top(230), left: 0, right: 0,
         textAlign: "center",
@@ -392,7 +423,7 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
         {checkData.bankName || "First National Bank"}
       </div>
 
-      {/* ── Bank address + FDIC ── */}
+      {/* Bank address + FDIC */}
       {checkData.bankAddress && (
         <div style={{
           position: "absolute", top: top(213), left: 0, right: 0,
@@ -408,7 +439,7 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
         Member FDIC  ·  ABA {checkData.routingNumber || "XXXXXXXXX"}
       </div>
 
-      {/* ── Check number (top-right) ── */}
+      {/* Check number (top-right) */}
       <span style={{
         position: "absolute", top: top(230), right: left(18),
         fontWeight: "bold", fontSize: "0.78em", color: "#222",
@@ -416,14 +447,22 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
         No. {String(checkNumber).padStart(6, "0")}
       </span>
 
-      {/* ── Thin rule below bank header ── */}
+      {/* Thin rule below bank header */}
       <Rule fromLeft={18} fromRight={594} atY={195} color="rgba(100,110,140,0.35)" />
 
-      {/* ── DATE line — right side ── */}
+      {/* DATE line */}
       <Label atX={388} atY={187} color="#777">DATE</Label>
       <Rule fromLeft={414} fromRight={594} atY={181} />
+      {checkData.date && (
+        <span style={{
+          position: "absolute", top: top(181), left: left(414),
+          fontSize: "0.46em", color: "#000",
+        }}>
+          {checkData.date}
+        </span>
+      )}
 
-      {/* ── PAY TO THE ORDER OF (uppercase) + amount box ── */}
+      {/* PAY TO THE / ORDER OF */}
       <div style={{
         position: "absolute", top: top(168), left: left(18),
         fontSize: "0.52em", fontWeight: "bold", color: "#444", letterSpacing: "0.04em",
@@ -437,8 +476,16 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
         ORDER OF
       </div>
       <Rule fromLeft={88} fromRight={467} atY={154} />
+      {checkData.payeeName && (
+        <span style={{
+          position: "absolute", top: top(155), left: left(88),
+          fontSize: "0.52em", color: "#000",
+        }}>
+          {checkData.payeeName}
+        </span>
+      )}
 
-      {/* ── Amount box ── */}
+      {/* Amount box */}
       <div style={{
         position: "absolute", top: top(165), left: left(469), right: left(18),
         height: "7%", border: "0.9px solid #8896b0",
@@ -446,13 +493,18 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
         paddingLeft: "2%",
       }}>
         <span style={{ fontWeight: "bold", fontSize: "0.82em" }}>$</span>
+        {checkData.amountNumeric && (
+          <span style={{ fontWeight: "bold", fontSize: "0.82em", marginLeft: '4px' }}>
+            {checkData.amountNumeric}
+          </span>
+        )}
       </div>
 
-      {/* ── Amount words ── */}
+      {/* Amount words */}
       <Rule fromLeft={18} fromRight={467} atY={137} />
       <Label atX={470} atY={142} color="#777">Dollars</Label>
 
-      {/* ── "CASHIER'S CHECK" body label ── */}
+      {/* CASHIER'S CHECK body label */}
       <div style={{
         position: "absolute", top: top(122), left: left(18),
         fontWeight: "bold", fontSize: "0.88em", color: "#162e52",
@@ -461,7 +513,7 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
         CASHIER'S CHECK
       </div>
 
-      {/* ── Security indemnity text (3 lines, left) ── */}
+      {/* Indemnity text */}
       <div style={{
         position: "absolute", top: top(110), left: left(18), width: "46%",
         fontSize: "0.34em", color: "#555", lineHeight: 1.45,
@@ -471,11 +523,11 @@ function CashierCheckPreview({ order, checkNumber }: { order: SavedOrder; checkN
         REFUNDED IN THE EVENT IT IS LOST, MISPLACED, OR STOLEN.
       </div>
 
-      {/* ── Authorized Signature (right side) ── */}
+      {/* Authorized Signature */}
       <Rule fromLeft={320} fromRight={594} atY={86} />
       <Label atX={356} atY={78} color="#999" size="0.42em">Authorized Signature</Label>
 
-      <MicrBand micrLine={micrLine} />
+      <MicrBand micrLine={micrLine} checkType={checkData.checkType} />
     </CheckPaper>
   );
 }
@@ -526,7 +578,11 @@ export default function PrintPreview() {
     if (!order) return;
     setGenerating(true);
     try {
-      const bytes    = await generateCheckPdf(order.checkData);
+      const bytes = await generateCheckPdf(
+        checkData,
+        checkData.printMode || 'blank',
+        checkData.backgroundColor || '#E8F4FD'
+      );
       const filename = `checks_${checkData.accountHolderName.replace(/\s+/g, "_")}_${checkData.startingCheckNumber}.pdf`;
       downloadPdf(bytes, filename);
       updateOrderStatus(order.id, "exported");
@@ -623,7 +679,9 @@ export default function PrintPreview() {
         </CardHeader>
         <CardContent className="space-y-2">
           <div className="font-mono text-sm bg-muted rounded px-3 py-2 tracking-widest" data-testid="text-micr-line">
-            {generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkData.startingCheckNumber)}
+            {checkData.customMicrFormat
+              ? checkData.customMicrFormat
+              : generateMicrLine(checkData.routingNumber, checkData.accountNumber, checkData.startingCheckNumber)}
           </div>
           <div className="grid grid-cols-3 gap-3 text-xs text-muted-foreground">
             <div><span className="font-medium text-foreground">Routing: </span>{checkData.routingNumber}</div>
@@ -641,7 +699,6 @@ export default function PrintPreview() {
         <CardContent>
           <div className="flex flex-wrap gap-2">
             {[
-              "VOID Pantograph",
               "Microprint Security Strip",
               "Chemical Wash Warning",
               "Sequential Numbering",

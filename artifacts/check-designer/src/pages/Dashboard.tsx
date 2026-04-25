@@ -7,12 +7,27 @@ import { Badge } from "@/components/ui/badge";
 import { CHECK_TEMPLATES, getSavedOrders, deleteOrder, type SavedOrder } from "@/lib/checkTypes";
 import { generateCheckPdf, downloadPdf } from "@/lib/pdfGenerator";
 import { useToast } from "@/hooks/use-toast";
+import { Pencil } from "lucide-react";
+import type { CheckData } from "@/lib/checkTypes";
 
 export default function Dashboard() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [orders, setOrders] = useState<SavedOrder[]>(getSavedOrders());
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+
+  const handleEdit = (order: SavedOrder) => {
+    const type = order.checkData.checkType;
+    if (type === "personal") {
+      setLocation(`/builder/personal?edit=${order.id}`);
+    } else if (type === "business") {
+    setLocation(`/builder/business?edit=${order.id}`);
+  } else if (type === "cashier") {
+    setLocation(`/builder/cashier?edit=${order.id}`);
+  } else {
+    setLocation(`/builder?edit=${order.id}`); // fallback
+  }
+  };
 
   function refreshOrders() {
     setOrders(getSavedOrders());
@@ -27,7 +42,11 @@ export default function Dashboard() {
   async function handleDownload(order: SavedOrder) {
     setGeneratingId(order.id);
     try {
-      const bytes = await generateCheckPdf(order.checkData);
+      const bytes = await generateCheckPdf(
+  order.checkData,
+  order.checkData.printMode || 'blank',
+  order.checkData.backgroundColor || '#E8F4FD'
+);
       const filename = `checks_${order.checkData.accountHolderName.replace(/\s+/g, "_")}_${order.checkData.startingCheckNumber}.pdf`;
       downloadPdf(bytes, filename);
       toast({ title: "PDF downloaded successfully" });
@@ -55,14 +74,14 @@ export default function Dashboard() {
       {/* Quick actions */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
         <Button
-          size="lg"
-          className="h-16 text-base flex gap-3 justify-start px-5"
-          onClick={() => setLocation("/builder")}
-          data-testid="button-new-check-order"
-        >
-          <PlusCircle className="w-5 h-5 shrink-0" />
-          New Check Order
-        </Button>
+  size="lg"
+  className="h-16 text-base flex gap-3 justify-start px-5"
+  onClick={() => setLocation("/templates")}   // ← changed from "/builder"
+  data-testid="button-new-check-order"
+>
+  <PlusCircle className="w-5 h-5 shrink-0" />
+  New Check Order
+</Button>
         <Button
           variant="outline"
           size="lg"
@@ -144,6 +163,15 @@ export default function Dashboard() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 ml-3">
+                    
+                   <Button
+  variant="ghost"
+  size="icon"
+  onClick={() => handleEdit(order)}
+  title="Edit Check"
+>
+  <Pencil className="w-4 h-4" />
+</Button>
                     <Button
                       variant="ghost"
                       size="icon"

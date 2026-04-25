@@ -73,18 +73,17 @@ function MiniPreview({ templateId }: { templateId: string }) {
     <div className="rounded border bg-amber-50/50 p-3 font-mono text-[9px] text-gray-600 space-y-1.5">
       <div className="flex justify-between">
         <div>
-          <div className="font-bold text-blue-900">JOHN DOE</div>
-          <div>456 Main Street</div>
-          <div>Anytown, NY 10001</div>
+          <div className="font-bold text-blue-900">PERSONAL CHECK</div>
+          <div className="text-[8px]">123 Main Street</div>
         </div>
-        <span>No. 1001</span>
+        <span>No. 000123</span>
       </div>
       <div className="mt-1 flex justify-between items-end">
         <span>PAY TO: ________________________</span>
         <span className="border px-2 py-0.5">$ _______</span>
       </div>
-      <div>__________________________ DOLLARS</div>
-      <div className="flex justify-between mt-1 text-[8px]">
+      <div>________________________________ DOLLARS</div>
+      <div className="mt-1 flex justify-between text-[8px]">
         <span>MEMO: ____________</span>
         <span>Signature: ____________</span>
       </div>
@@ -99,7 +98,21 @@ export default function Templates() {
   const [, setLocation] = useLocation();
 
   function handleSelectTemplate(templateId: string) {
-    setLocation(`/builder?template=${templateId}`);
+    // Route each template to its own dedicated builder page
+    switch (templateId) {
+      case "personal-standard":
+        setLocation("/builder/personal");
+        break;
+      case "business-3up":
+        setLocation("/builder/business");
+        break;
+      case "cashier":
+        setLocation("/builder/cashier");
+        break;
+      default:
+        // fallback – shouldn't happen but keeps TS happy
+        setLocation(`/builder?template=${templateId}`);
+    }
   }
 
   return (

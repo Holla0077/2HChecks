@@ -11,6 +11,9 @@ import CheckBuilder from "@/pages/CheckBuilder";
 import PrintPreview from "@/pages/PrintPreview";
 import SettingsPage from "@/pages/Settings";
 import NotFound from "@/pages/not-found";
+import PersonalCheckBuilder from "@/pages/PersonalCheckBuilder";
+import BusinessCheckBuilder from "@/pages/BusinessCheckBuilder";
+
 
 const queryClient = new QueryClient();
 
@@ -49,14 +52,13 @@ function Sidebar({ open, onClose, onInstall, canInstall, installed }: {
 
   const navItems = [
     { path: "/", label: "Dashboard", icon: LayoutDashboard },
-    { path: "/builder", label: "New Check", icon: CheckSquare },
+    { path: "/templates", label: "New Check", icon: CheckSquare },
     { path: "/templates", label: "Templates", icon: FileText },
     { path: "/settings", label: "Settings", icon: Settings },
   ];
 
   return (
     <>
-      {/* Mobile overlay */}
       {open && (
         <div
           className="fixed inset-0 bg-black/40 z-30 md:hidden"
@@ -71,7 +73,6 @@ function Sidebar({ open, onClose, onInstall, canInstall, installed }: {
           md:translate-x-0 md:static md:z-auto
         `}
       >
-        {/* Logo */}
         <div className="h-16 flex items-center px-5 border-b border-sidebar-border gap-3">
           <div className="w-7 h-7 rounded bg-primary flex items-center justify-center">
             <CheckSquare className="w-4 h-4 text-white" />
@@ -87,7 +88,6 @@ function Sidebar({ open, onClose, onInstall, canInstall, installed }: {
           </Button>
         </div>
 
-        {/* Nav */}
         <nav className="p-3 space-y-1">
           {navItems.map(({ path, label, icon: Icon }) => {
             const active = location === path || (path !== "/" && location.startsWith(path));
@@ -110,7 +110,6 @@ function Sidebar({ open, onClose, onInstall, canInstall, installed }: {
           })}
         </nav>
 
-        {/* Footer */}
         <div className="absolute bottom-4 left-0 right-0 px-4 space-y-2">
           {canInstall && (
             <Button
@@ -153,7 +152,6 @@ function AppShell() {
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Mobile topbar */}
         <header className="h-14 md:hidden flex items-center px-4 border-b bg-card/80 backdrop-blur-sm sticky top-0 z-20">
           <Button
             variant="ghost"
@@ -168,11 +166,20 @@ function AppShell() {
 
         <main className="flex-1 flex flex-col overflow-auto">
           <Switch>
-            <Route path="/" component={Dashboard} />
+            {/* Specific builder routes MUST come before the generic /builder */}
+            <Route path="/builder/personal" component={PersonalCheckBuilder} />
+            {/* Placeholders for future builders */}
+            <Route path="/builder/business" component={BusinessCheckBuilder} />
+            <Route path="/builder/cashier" component={PersonalCheckBuilder} />
+            {/* Generic builder (for old links or fallback) */}
             <Route path="/builder" component={CheckBuilder} />
+
+            <Route path="/" component={Dashboard} />
             <Route path="/templates" component={Templates} />
             <Route path="/preview/:id" component={PrintPreview} />
             <Route path="/settings" component={SettingsPage} />
+
+            {/* 404 catch-all MUST be last */}
             <Route component={NotFound} />
           </Switch>
         </main>

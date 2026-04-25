@@ -12,18 +12,15 @@
  *   MICR band    : 0.625"       → 45 pt  (bottom — NO design elements)
  *   Sig clearance: ≥1.25" above check bottom → sig line at y ≥ 90 pt
  *
- * Y-coordinate reference (from check-slot bottom = 0):
- *   252 = top of check
- *   234 = top content limit (18 pt margin)
- *    45 = MICR band ceiling (nothing below here)
- *    14 = MICR line baseline
- *    28 = microprint strip
- *     3 = chemical-wash warning
+ * Updated layout (Business / Personal):
+ *   - Payee, amount, bank name lowered by 6pt
+ *   - Memo & Signature on same line at y = 60 (just above MICR band)
  */
 
-import { PDFDocument, rgb, StandardFonts, degrees } from "pdf-lib";
+import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import type { CheckData } from "./checkTypes";
 import { generateMicrLine } from "./micrGenerator";
+import type { PrintMode, BackgroundColor } from "../hooks/usePrintOptions";
 
 /* ── Constants ───────────────────────────────────────────────────────────── */
 const PPI      = 72;
@@ -34,10 +31,9 @@ const CHECK_H  = 3.5 * PPI;   // 252
 
 const ML = 18;                 // left  margin (0.25")
 const MR = CHECK_W - 18;      // right content edge (594)
-const MT = CHECK_H - 18;      // top   content baseline (234)
 const MICR_BAND = 45;         // MICR clear-band height (0.625")
 
-/* ── Colour palette — muted, professional ─────────────────────────────────── */
+/* ── Colour palette ───────────────────────────────────────────────────────── */
 const C = {
   black   : rgb(0.08, 0.08, 0.10),
   inkBlue : rgb(0.08, 0.22, 0.45),
@@ -60,151 +56,116 @@ type Fonts = {
 };
 
 async function embedFonts(doc: PDFDocument): Promise<Fonts> {
-  const courier = await doc.embedFont(StandardFonts.Courier);
-  /* Attempt to embed the MICR E-13B TTF served from /public/fonts/ */
-  let micrFont = courier;
+  const fontkit = await import('@pdf-lib/fontkit');
+  doc.registerFontkit(fontkit.default || fontkit);
+
+  let micrFont = await doc.embedFont(StandardFonts.Courier);
   try {
-    const resp = await fetch("/fonts/micr-e13b.ttf");
+    const resp = await fetch('/fonts/micr-e13b.ttf');
     if (resp.ok) {
       const bytes = new Uint8Array(await resp.arrayBuffer());
       micrFont = await doc.embedFont(bytes);
     }
-  } catch { /* fallback to Courier silently */ }
+  } catch { /* keep Courier as fallback */ }
+
   return {
     reg  : await doc.embedFont(StandardFonts.TimesRoman),
     bold : await doc.embedFont(StandardFonts.TimesRomanBold),
-    mono : courier,
+    mono : await doc.embedFont(StandardFonts.Courier),
     micr : micrFont,
   };
 }
 
-/* ── MICR sanitiser ───────────────────────────────────────────────────────── */
-// WinAnsi-safe representation matching the IDAutomation MICR E-13B font map:
-//   ⑆ (Transit) → C     ⑉ (On-Us) → D     ⑈ (Amount) → B
+/* ── MICR sanitiser (font‑specific mapping: A=Transit, D=On‑Us, C=Amount, B=Dash) ── */
 function sanitizeMicr(line: string): string {
   return line
-    .replace(/⑆/g, "C")
+    .replace(/⑆/g, "A")
     .replace(/⑉/g, "D")
-    .replace(/⑈/g, "B");
+    .replace(/⑈/g, "C")
+    .replace(/⑇/g, "B");
 }
 
-/* ── ABA fractional routing (top-right of check) ────────────────────────── */
-function abaFraction(routing: string): string {
+/* ── ABA fractional routing (uses custom override if provided) ──────────── */
+function abaFraction(routing: string, custom?: string): string {
+  if (custom && custom.trim().length > 0) return custom.trim();
   if (!routing || routing.length < 9) return "";
-  const fed  = routing.slice(0, 2);
-  const city = routing.slice(2, 4);
-  const inst  = routing.slice(4, 8);
-  const check = routing.slice(8);
-  return `${fed}-${city}${inst} / ${check}`;
+  return `${routing.slice(0,2)}-${routing.slice(2,4)}${routing.slice(4,8)} / ${routing.slice(8)}`;
 }
 
-/* ── Horizontal rule helper ──────────────────────────────────────────────── */
-function rule(
-  page: ReturnType<PDFDocument["addPage"]>,
-  x1: number, x2: number, y: number,
-  thickness = 0.6,
-  color = C.rule
-) {
+/* ── Drawing helpers ─────────────────────────────────────────────────────── */
+function rule(page: ReturnType<PDFDocument["addPage"]>, x1: number, x2: number, y: number, thickness = 0.6, color = C.rule) {
   page.drawLine({ start: { x: x1, y }, end: { x: x2, y }, thickness, color });
 }
+function txt(page: ReturnType<PDFDocument["addPage"]>, text: string, opts: {
+  x: number; y: number; size: number; font: Fonts["reg"]; color?: typeof C.black; maxWidth?: number;
+}) {
+  page.drawText(text, { ...opts, color: opts.color ?? C.black });
+}
 
-/* ── Text label helper ───────────────────────────────────────────────────── */
-type TextOpts = {
-  x: number; y: number; size: number;
-  font: Fonts["reg"];
-  color?: typeof C.black;
-  maxWidth?: number;
-};
-function txt(
+/* ── Background fill for print mode ─────────────────────────────────────── */
+function drawBackgroundFill(
   page: ReturnType<PDFDocument["addPage"]>,
-  text: string,
-  opts: TextOpts
+  slotY: number,
+  backgroundColor: BackgroundColor,
+  printMode: PrintMode
 ) {
-  page.drawText(text, {
-    x: opts.x, y: opts.y, size: opts.size,
-    font: opts.font,
-    color: opts.color ?? C.black,
-    maxWidth: opts.maxWidth,
-  });
+  if (printMode !== "background") return;
+  const hex = backgroundColor.slice(1);
+  const r = parseInt(hex.slice(0,2),16)/255;
+  const g = parseInt(hex.slice(2,4),16)/255;
+  const b = parseInt(hex.slice(4,6),16)/255;
+  page.drawRectangle({ x:0, y:slotY, width:CHECK_W, height:CHECK_H, color: rgb(r,g,b) });
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   SHARED: MICR BAND
-   Draws microprint strip, MICR line, and chemical-wash warning.
-   All within the reserved 0.625" band at the bottom of each check slot.
+   SHARED: MICR BAND (microprint, MICR line, chemical warning)
    ═══════════════════════════════════════════════════════════════════════════ */
 function drawMicrBand(
   page: ReturnType<PDFDocument["addPage"]>,
   data: CheckData,
   checkNumber: number,
-  slotY: number,          // absolute y of check-slot bottom on page
-  fonts: Fonts
+  slotY: number,
+  fonts: Fonts,
+  checkType: 'personal' | 'business' | 'cashier'
 ) {
-  const micrText = sanitizeMicr(
-    generateMicrLine(data.routingNumber, data.accountNumber, checkNumber)
-  );
+  // Determine MICR text
+  let micrText: string;
+  if (data.customMicrFormat) {
+    micrText = sanitizeMicr(data.customMicrFormat);
+  } else {
+    micrText = sanitizeMicr(generateMicrLine(data.routingNumber, data.accountNumber, checkNumber));
+  }
 
   /* Microprint security strip */
   const micro = "AUTHORIZED CHECK  •  VOID IF ALTERED  •  ORIGINAL DOCUMENT  •  ";
-  txt(page, micro.repeat(5), {
-    x: ML, y: slotY + 28,
-    size: 3.5, font: fonts.reg, color: C.micro, maxWidth: CHECK_W - ML * 2,
-  });
+  txt(page, micro.repeat(5), { x: ML, y: slotY + 28, size: 3.5, font: fonts.reg, color: C.micro, maxWidth: CHECK_W - ML*2 });
 
-  /* MICR line — centred, rendered in embedded MICR E-13B font */
+  /* MICR line – left-aligned for personal, centered for business/cashier's */
   const micrSize = 16;
   const micrW = fonts.micr.widthOfTextAtSize(micrText, micrSize);
-  txt(page, micrText, {
-    x: (CHECK_W - micrW) / 2, y: slotY + 12,
-    size: micrSize, font: fonts.micr, color: C.micrClr,
-  });
+  const micrX = (checkType === 'personal') ? ML + 12 : (CHECK_W - micrW) / 2;
+  txt(page, micrText, { x: micrX, y: slotY + 12, size: micrSize, font: fonts.micr, color: C.micrClr });
 
   /* Chemical-wash warning */
   const warn = "ORIGINAL DOCUMENT — CONTAINS SECURITY FEATURES — DO NOT DUPLICATE OR ALTER";
   const warnW = fonts.reg.widthOfTextAtSize(warn, 4);
-  txt(page, warn, {
-    x: (CHECK_W - warnW) / 2, y: slotY + 3,
-    size: 4, font: fonts.reg, color: C.secRed,
-  });
+  txt(page, warn, { x: (CHECK_W - warnW)/2, y: slotY + 3, size: 4, font: fonts.reg, color: C.secRed });
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   SHARED: SECURITY BACKGROUND
-   Subtle crosshatch and VOID pantograph watermark — no heavy borders.
+   SECURITY BACKGROUND (subtle crosshatch and border)
    ═══════════════════════════════════════════════════════════════════════════ */
-function drawSecurityBg(
-  page: ReturnType<PDFDocument["addPage"]>,
-  slotY: number, fonts: Fonts
-) {
-  /* Very light crosshatch grid */
+function drawSecurityBg(page: ReturnType<PDFDocument["addPage"]>, slotY: number) {
   for (let ly = slotY + MICR_BAND; ly <= slotY + CHECK_H; ly += 9) {
-    page.drawLine({ start: { x: 0, y: ly }, end: { x: CHECK_W, y: ly },
-      thickness: 0.25, color: rgb(0.88, 0.91, 0.95), opacity: 0.5 });
+    page.drawLine({ start: { x:0, y: ly }, end: { x:CHECK_W, y: ly },
+      thickness: 0.25, color: rgb(0.88,0.91,0.95), opacity: 0.5 });
   }
-
-  /* Check border */
-  page.drawRectangle({
-    x: 0, y: slotY, width: CHECK_W, height: CHECK_H,
-    borderColor: rgb(0.70, 0.72, 0.75),
-    borderWidth: 0.75,
-    opacity: 0,
-  });
+  page.drawRectangle({ x:0, y:slotY, width:CHECK_W, height:CHECK_H,
+    borderColor: rgb(0.70,0.72,0.75), borderWidth: 0.75, opacity: 0 });
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   BUSINESS CHECK  (fonts × 1.5 vs original)
-   8.5" × 3.5"  (612 × 252 pt)
-   Layout zones (y from slot bottom):
-     Name 14pt:        226   Address/city 11pt: 212 / 199
-     Check# / ABA:     226 / 212 (top-right)
-     Date line:        188 / 184
-     "Pay to the":     170   "Order of": 157   Rule: 152
-     Amount box:       147–165  right side
-     Amount words:     132 rule, 136 label
-     Bank name 13pt:   118   Address 10.5pt: 105
-     Separator:         96
-     Memo / Sig:       88 / 83
-     MICR band:         0–45
+   BUSINESS CHECK
    ═══════════════════════════════════════════════════════════════════════════ */
 async function drawBusinessCheck(
   page: ReturnType<PDFDocument["addPage"]>,
@@ -212,101 +173,120 @@ async function drawBusinessCheck(
   data: CheckData,
   checkNumber: number,
   slotY: number,
-  fonts: Fonts
+  fonts: Fonts,
+  printMode: PrintMode,
+  backgroundColor: BackgroundColor
 ) {
-  drawSecurityBg(page, slotY, fonts);
+  drawBackgroundFill(page, slotY, backgroundColor, printMode);
+  drawSecurityBg(page, slotY);
 
-  /* ── Logo (optional, top-left) ── */
-  let nameX = ML;
-  if (data.logoDataUrl) {
-    try {
-      const b64   = data.logoDataUrl.split(",")[1];
-      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-      const img   = data.logoDataUrl.startsWith("data:image/png")
-        ? await pdfDoc.embedPng(bytes)
-        : await pdfDoc.embedJpg(bytes);
-      const lh = 36;
-      const lw = Math.min(lh * img.width / img.height, 44);
-      page.drawImage(img, { x: ML, y: slotY + MT - 38, width: lw, height: lh });
-      nameX = ML + lw + 6;
-    } catch { /* skip */ }
+  /* ── Header Row ── */
+
+  // Company Name & Address (top-left: 0.5", 3.0")
+  const companyNameY = slotY + 216;
+  const companyAddrY = slotY + 202;
+  const companyCSZY  = slotY + 189;
+
+  txt(page, data.accountHolderName || "Company Name", {
+    x: 36, y: companyNameY, size: 14, font: fonts.bold, color: C.inkBlue,
+  });
+  txt(page, data.address || "", {
+    x: 36, y: companyAddrY, size: 11, font: fonts.reg,
+  });
+  const csz = [data.city, data.state, data.zip].filter(Boolean).join(", ");
+  if (csz) {
+    txt(page, csz, { x: 36, y: companyCSZY, size: 11, font: fonts.reg });
   }
 
-  /* ── Name & address (top-left) ── */
-  txt(page, data.accountHolderName || "Business Name", {
-    x: nameX, y: slotY + 226, size: 14, font: fonts.bold, color: C.inkBlue,
-  });
-  txt(page, data.address || "", { x: nameX, y: slotY + 212, size: 11, font: fonts.reg });
-  const csz = [data.city, data.state, data.zip].filter(Boolean).join(", ");
-  if (csz) txt(page, csz, { x: nameX, y: slotY + 199, size: 11, font: fonts.reg });
+  // Bank Name & Address (centered at 4.25", 3.0")
+  if (data.bankName) {
+    const bnW = fonts.bold.widthOfTextAtSize(data.bankName, 14);
+    txt(page, data.bankName, {
+      x: (CHECK_W - bnW) / 2, y: companyNameY, size: 14, font: fonts.bold, color: C.inkBlue,
+    });
+  }
+  if (data.bankAddress) {
+    const baW = fonts.reg.widthOfTextAtSize(data.bankAddress, 10);
+    txt(page, data.bankAddress, {
+      x: (CHECK_W - baW) / 2, y: companyAddrY, size: 10, font: fonts.reg, color: C.dim,
+    });
+  }
 
-  /* ── Check number + ABA fraction (top-right) ── */
+  // Check Number (top-right: 7.5", 3.0") — right-aligned
   const checkNumStr = String(checkNumber).padStart(4, "0");
   const cnW = fonts.bold.widthOfTextAtSize(checkNumStr, 14);
-  txt(page, checkNumStr, { x: MR - cnW, y: slotY + 226, size: 14, font: fonts.bold });
-  const frac = abaFraction(data.routingNumber);
+  txt(page, checkNumStr, { x: 576 - cnW, y: companyNameY, size: 14, font: fonts.bold });
+
+  // Fractional routing below check number
+  const frac = abaFraction(data.routingNumber, data.customFractionalRouting);
   if (frac) {
     const fW = fonts.reg.widthOfTextAtSize(frac, 10);
-    txt(page, frac, { x: MR - fW, y: slotY + 212, size: 10, font: fonts.reg, color: C.dim });
+    txt(page, frac, { x: 576 - fW, y: companyAddrY, size: 10, font: fonts.reg, color: C.dim });
   }
 
-  /* ── Date line ── */
-  txt(page, "Date", { x: MR - 148, y: slotY + 188, size: 10, font: fonts.reg, color: C.label });
-  rule(page, MR - 112, MR, slotY + 184);
+  /* ── Middle Section: Transaction Details ── */
 
-  /* ── "Pay to the" / "Order of" (two lines) ── */
-  txt(page, "Pay to the", { x: ML, y: slotY + 170, size: 11, font: fonts.reg, color: C.label });
-  txt(page, "Order of",   { x: ML, y: slotY + 157, size: 11, font: fonts.reg, color: C.label });
-  rule(page, ML + 68, 480, slotY + 152);
+  // Date Field (right-side: 6.5", 2.5")
+  const dateY = slotY + 180;
+  txt(page, "Date", { x: 468, y: dateY, size: 10, font: fonts.reg, color: C.label });
+  rule(page, 496, 576, dateY - 4);
+  if (data.date) {
+    txt(page, data.date, { x: 496, y: dateY - 1, size: 10, font: fonts.reg });
+  }
 
-  /* ── Amount box ── */
+  // "Pay to the Order of" (0.5", 2.0")
+  const payeeLabelY = slotY + 144;
+  txt(page, "Pay to the Order of", { x: 36, y: payeeLabelY, size: 11, font: fonts.reg, color: C.label });
+  
+  // Payee Name line
+  const payeeLineY = slotY + 132;
+  rule(page, 36, 468, payeeLineY);
+  if (data.payeeName) {
+    txt(page, data.payeeName, { x: 36, y: payeeLineY + 2, size: 11, font: fonts.reg });
+  }
+
+  // Amount Box (7.0", 2.0") — rectangular box with $ sign
+  const amountBoxY = slotY + 144;
   page.drawRectangle({
-    x: 482, y: slotY + 147, width: 112, height: 18,
+    x: 504, y: amountBoxY - 14, width: 72, height: 22,
     borderColor: C.rule, borderWidth: 0.75, color: C.bgTint,
   });
-  txt(page, "$", { x: 486, y: slotY + 152, size: 13, font: fonts.bold });
-
-  /* ── Amount in words ── */
-  rule(page, ML, 480, slotY + 132);
-  txt(page, "Dollars", { x: 484, y: slotY + 136, size: 11, font: fonts.reg, color: C.label });
-
-  /* ── Bank name + address (left, middle) ── */
-  txt(page, data.bankName || "Bank Name", {
-    x: ML, y: slotY + 118, size: 13, font: fonts.bold, color: C.inkBlue,
-  });
-  if (data.bankAddress) {
-    txt(page, data.bankAddress, { x: ML, y: slotY + 105, size: 10.5, font: fonts.reg, color: C.dim });
+  txt(page, "$", { x: 508, y: amountBoxY - 3, size: 14, font: fonts.bold });
+  if (data.amountNumeric) {
+    const amtW = fonts.bold.widthOfTextAtSize(data.amountNumeric, 14);
+    txt(page, data.amountNumeric, {
+      x: 568 - amtW, y: amountBoxY - 3, size: 14, font: fonts.bold,
+    });
   }
 
-  /* ── Thin separator above memo/sig zone ── */
-  rule(page, ML, MR, slotY + 96, 0.5, rgb(0.80, 0.82, 0.84));
+  // Legal Amount line (0.5", 1.6") with "DOLLARS"
+  const legalY = slotY + 115;
+  rule(page, 36, 468, legalY);
+  txt(page, "DOLLARS", { x: 472, y: legalY + 2, size: 10, font: fonts.reg, color: C.label });
+  if (data.amountWords) {
+    txt(page, data.amountWords, { x: 36, y: legalY + 2, size: 11, font: fonts.reg });
+  }
 
-  /* ── Memo line (bottom-left) ── */
-  txt(page, "Memo", { x: ML, y: slotY + 88, size: 10, font: fonts.reg, color: C.label });
+  /* ── Lower-Middle Section ── */
+
+  // Signature Line (bottom-right: 5.5", 0.7")
+  const sigY = slotY + 50;
+  rule(page, 396, 576, sigY);
+  txt(page, "Authorized Signature", { x: 420, y: sigY - 10, size: 9, font: fonts.reg, color: C.dim });
+
+  // Memo Line (bottom-left: 0.5", 0.7")
+  txt(page, "Memo", { x: 36, y: sigY, size: 10, font: fonts.reg, color: C.label });
+  rule(page, 76, 300, sigY);
   if (data.memoDefault) {
-    txt(page, data.memoDefault.slice(0, 28), { x: ML + 42, y: slotY + 88, size: 11, font: fonts.reg });
+    txt(page, data.memoDefault.slice(0, 28), { x: 76, y: sigY + 2, size: 11, font: fonts.reg });
   }
-  rule(page, ML + 40, 285, slotY + 83);
 
-  /* ── Signature line (bottom-right) ── */
-  rule(page, 330, MR, slotY + 83);
-  txt(page, "Authorized Signature", { x: 368, y: slotY + 75, size: 9, font: fonts.reg, color: C.dim });
-
-  drawMicrBand(page, data, checkNumber, slotY, fonts);
+  /* ── MICR Line ── */
+  drawMicrBand(page, data, checkNumber, slotY, fonts, 'business');
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   PERSONAL CHECK  (fonts × 1.5 vs original)
-   Layout zones (y from slot bottom):
-     Name 14pt:      226   Address/city 11pt: 212 / 199
-     Check# / ABA:   226 / 212 (top-right)
-     Date line:      186 / 182
-     "Pay to the":   168   "order of": 154   Rule: 150
-     Amount box:     145–163  right side
-     Amount words:   130 rule, 134 label
-     Bank name 13pt: 106
-     Signature:       80 rule, 72 label
-     MICR band:        0–45
+   PERSONAL CHECK
    ═══════════════════════════════════════════════════════════════════════════ */
 async function drawPersonalCheck(
   page: ReturnType<PDFDocument["addPage"]>,
@@ -314,23 +294,24 @@ async function drawPersonalCheck(
   data: CheckData,
   checkNumber: number,
   slotY: number,
-  fonts: Fonts
+  fonts: Fonts,
+  printMode: PrintMode,
+  backgroundColor: BackgroundColor
 ) {
-  drawSecurityBg(page, slotY, fonts);
+  drawBackgroundFill(page, slotY, backgroundColor, printMode);
+  drawSecurityBg(page, slotY);
 
-  /* ── Name & address (top-left) ── */
-  txt(page, data.accountHolderName || "Account Holder", {
-    x: ML, y: slotY + 226, size: 14, font: fonts.bold, color: C.inkBlue,
-  });
+  /* ── Name & address ── */
+  txt(page, data.accountHolderName || "Account Holder", { x: ML, y: slotY + 226, size: 14, font: fonts.bold, color: C.inkBlue });
   txt(page, data.address || "", { x: ML, y: slotY + 212, size: 11, font: fonts.reg });
   const csz = [data.city, data.state, data.zip].filter(Boolean).join(", ");
   if (csz) txt(page, csz, { x: ML, y: slotY + 199, size: 11, font: fonts.reg });
 
-  /* ── Check number + ABA fraction (top-right) ── */
+  /* ── Check number + fractional routing ── */
   const checkNumStr = String(checkNumber).padStart(4, "0");
   const cnW = fonts.bold.widthOfTextAtSize(checkNumStr, 14);
   txt(page, checkNumStr, { x: MR - cnW, y: slotY + 226, size: 14, font: fonts.bold });
-  const frac = abaFraction(data.routingNumber);
+  const frac = abaFraction(data.routingNumber, data.customFractionalRouting);
   if (frac) {
     const fW = fonts.reg.widthOfTextAtSize(frac, 10);
     txt(page, frac, { x: MR - fW, y: slotY + 212, size: 10, font: fonts.reg, color: C.dim });
@@ -340,52 +321,37 @@ async function drawPersonalCheck(
   txt(page, "Date", { x: MR - 148, y: slotY + 186, size: 10, font: fonts.reg, color: C.label });
   rule(page, MR - 112, MR, slotY + 182);
 
-  /* ── "Pay to the" / "order of" (two lines, matching real check) ── */
-  txt(page, "Pay to the", { x: ML, y: slotY + 168, size: 11, font: fonts.reg, color: C.label });
-  txt(page, "order of",   { x: ML, y: slotY + 154, size: 11, font: fonts.reg, color: C.label });
-  rule(page, ML + 65, 470, slotY + 150);
+  /* ── Pay to the / order of (lowered 6pt) ── */
+  txt(page, "Pay to the", { x: ML, y: slotY + 162, size: 11, font: fonts.reg, color: C.label });
+  txt(page, "order of",   { x: ML, y: slotY + 148, size: 11, font: fonts.reg, color: C.label });
+  rule(page, ML + 65, 470, slotY + 144);
 
   /* ── Amount box ── */
   page.drawRectangle({
-    x: 472, y: slotY + 145, width: 122, height: 18,
+    x: 472, y: slotY + 139, width: 122, height: 18,
     borderColor: C.rule, borderWidth: 0.75, color: C.bgTint,
   });
-  txt(page, "$", { x: 476, y: slotY + 150, size: 13, font: fonts.bold });
+  txt(page, "$", { x: 476, y: slotY + 144, size: 13, font: fonts.bold });
 
   /* ── Amount words ── */
-  rule(page, ML, 470, slotY + 130);
-  txt(page, "Dollars", { x: 474, y: slotY + 134, size: 11, font: fonts.reg, color: C.label });
+  rule(page, ML, 470, slotY + 124);
+  txt(page, "Dollars", { x: 474, y: slotY + 128, size: 11, font: fonts.reg, color: C.label });
 
-  /* ── Bank name — left-aligned ── */
-  txt(page, data.bankName || "Bank Name", {
-    x: ML, y: slotY + 106, size: 13, font: fonts.bold, color: C.inkBlue,
-  });
+  /* ── Bank name (lowered 6pt) ── */
+  txt(page, data.bankName || "Bank Name", { x: ML, y: slotY + 100, size: 13, font: fonts.bold, color: C.inkBlue });
 
-  /* ── Signature ── */
-  rule(page, 316, MR, slotY + 80);
-  txt(page, "Authorized Signature", { x: 344, y: slotY + 72, size: 9, font: fonts.reg, color: C.dim });
+  /* ── Memo & Signature (same line, y = 60) ── */
+  const memoY = slotY + 60;
+  txt(page, "Memo", { x: ML, y: memoY, size: 10, font: fonts.reg, color: C.label });
+  rule(page, ML + 40, 285, memoY - 4);
+  rule(page, 316, MR, memoY - 4);
+  txt(page, "Authorized Signature", { x: 344, y: memoY - 12, size: 9, font: fonts.reg, color: C.dim });
 
-  drawMicrBand(page, data, checkNumber, slotY, fonts);
+  drawMicrBand(page, data, checkNumber, slotY, fonts, data.checkType);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   CASHIER'S CHECK
-   8.5" × 3.5" — one per Letter page, centred vertically.
-   Distinct layout: bank name is the dominant header element.
-   Layout zones (y from slot bottom):
-     Bank name header:  226–210  (large, centred)
-     Bank address:      200      (centred)
-     FDIC / ABA line:   190      (centred, small)
-     Thin rule:         183
-     Check # (right):   226
-     Date line:         174
-     Payee + Amount:    156
-     Amount words:      140
-     Remitter line:     124
-     Security notice:   112–100
-     Separator:          98
-     Memo / Sig:         90
-     MICR band:           0–45
+   CASHIER'S CHECK (centred vertically, one per page)
    ═══════════════════════════════════════════════════════════════════════════ */
 async function drawCashierCheck(
   page: ReturnType<PDFDocument["addPage"]>,
@@ -393,38 +359,33 @@ async function drawCashierCheck(
   data: CheckData,
   checkNumber: number,
   slotY: number,
-  fonts: Fonts
+  fonts: Fonts,
+  printMode: PrintMode,
+  backgroundColor: BackgroundColor
 ) {
-  drawSecurityBg(page, slotY, fonts);
+  drawBackgroundFill(page, slotY, backgroundColor, printMode);
+  drawSecurityBg(page, slotY);
 
-  /* ── Warning banner (very top, centred) ── */
+  /* ── Warning banner ── */
   const warn = "WARNING: THIS DOCUMENT HAS SECURITY FEATURES IN THE PAPER";
   const warnW = fonts.bold.widthOfTextAtSize(warn, 9);
-  txt(page, warn, {
-    x: (CHECK_W - warnW) / 2, y: slotY + 244,
-    size: 9, font: fonts.bold, color: rgb(0.29, 0.36, 0.48),
-  });
+  txt(page, warn, { x: (CHECK_W - warnW)/2, y: slotY + 244, size: 9, font: fonts.bold, color: rgb(0.29,0.36,0.48) });
 
-  /* ── Bank name — large, centred header (18pt) ── */
+  /* ── Bank name (large, centred) ── */
   const bankName = data.bankName || "First National Bank";
   const bnW = fonts.bold.widthOfTextAtSize(bankName, 18);
-  txt(page, bankName, {
-    x: (CHECK_W - bnW) / 2, y: slotY + 224,
-    size: 18, font: fonts.bold, color: C.inkBlue,
-  });
+  txt(page, bankName, { x: (CHECK_W - bnW)/2, y: slotY + 224, size: 18, font: fonts.bold, color: C.inkBlue });
 
   /* ── Bank address + FDIC ── */
   if (data.bankAddress) {
     const baW = fonts.reg.widthOfTextAtSize(data.bankAddress, 10);
-    txt(page, data.bankAddress, {
-      x: (CHECK_W - baW) / 2, y: slotY + 206, size: 10, font: fonts.reg, color: C.dim,
-    });
+    txt(page, data.bankAddress, { x: (CHECK_W - baW)/2, y: slotY + 206, size: 10, font: fonts.reg, color: C.dim });
   }
   const fdic = `Member FDIC   ·   ABA ${data.routingNumber || "XXXXXXXXX"}`;
   const fdicW = fonts.reg.widthOfTextAtSize(fdic, 9);
-  txt(page, fdic, { x: (CHECK_W - fdicW) / 2, y: slotY + 194, size: 9, font: fonts.reg, color: C.dim });
+  txt(page, fdic, { x: (CHECK_W - fdicW)/2, y: slotY + 194, size: 9, font: fonts.reg, color: C.dim });
 
-  /* ── Check number (top-right) ── */
+  /* ── Check number (top‑right) ── */
   const cnStr = "No. " + String(checkNumber).padStart(6, "0");
   const cnW = fonts.bold.widthOfTextAtSize(cnStr, 13);
   txt(page, cnStr, { x: MR - cnW, y: slotY + 224, size: 13, font: fonts.bold });
@@ -432,107 +393,92 @@ async function drawCashierCheck(
   /* ── Thin rule below bank header ── */
   rule(page, ML, MR, slotY + 186, 0.5);
 
-  /* ── DATE line — right side ── */
+  /* ── DATE line ── */
   txt(page, "DATE", { x: MR - 148, y: slotY + 178, size: 10, font: fonts.bold, color: C.label });
   rule(page, MR - 112, MR, slotY + 173);
+  if (data.date) {
+    txt(page, data.date, { x: MR - 110, y: slotY + 174, size: 10, font: fonts.reg });
+  }
 
-  /* ── PAY TO THE / ORDER OF (two-line stacked) + amount box ── */
+  /* ── PAY TO THE / ORDER OF + amount box ── */
   txt(page, "PAY TO THE", { x: ML, y: slotY + 162, size: 11, font: fonts.bold, color: C.black });
   txt(page, "ORDER OF",   { x: ML, y: slotY + 149, size: 11, font: fonts.bold, color: C.black });
   rule(page, ML + 76, 467, slotY + 145);
+  if (data.payeeName) {
+    txt(page, data.payeeName, { x: ML + 76, y: slotY + 146, size: 11, font: fonts.reg });
+  }
 
-  /* ── Amount box ── */
   page.drawRectangle({
     x: 469, y: slotY + 140, width: 125, height: 18,
-    borderColor: rgb(0.53, 0.60, 0.72), borderWidth: 0.9, color: C.bgTint,
+    borderColor: rgb(0.53,0.60,0.72), borderWidth: 0.9, color: C.bgTint,
   });
   txt(page, "$", { x: 473, y: slotY + 145, size: 14, font: fonts.bold });
+  if (data.amountNumeric) {
+    txt(page, data.amountNumeric, { x: 490, y: slotY + 145, size: 14, font: fonts.bold });
+  }
 
   /* ── Amount words ── */
   rule(page, ML, 467, slotY + 124);
   txt(page, "Dollars", { x: 471, y: slotY + 128, size: 11, font: fonts.reg, color: C.label });
 
-  /* ── "CASHIER'S CHECK" body label ── */
-  txt(page, "CASHIER'S CHECK", {
-    x: ML, y: slotY + 108,
-    size: 19, font: fonts.bold, color: C.inkBlue,
-  });
+  /* ── "CASHIER'S CHECK" label ── */
+  txt(page, "CASHIER'S CHECK", { x: ML, y: slotY + 108, size: 19, font: fonts.bold, color: C.inkBlue });
 
-  /* ── Security indemnity text (3 lines) ── */
-  txt(page, "THE PURCHASE OF AN INDEMNITY BOND WILL BE REQUIRED BEFORE", {
-    x: ML, y: slotY + 92, size: 8, font: fonts.reg, color: C.label,
-  });
-  txt(page, "ANY CASHIER'S CHECK OF THIS BANK WILL BE REPLACED OR", {
-    x: ML, y: slotY + 82, size: 8, font: fonts.reg, color: C.label,
-  });
-  txt(page, "REFUNDED IN THE EVENT IT IS LOST, MISPLACED, OR STOLEN.", {
-    x: ML, y: slotY + 72, size: 8, font: fonts.reg, color: C.label,
-  });
+  /* ── Security indemnity text ── */
+  txt(page, "THE PURCHASE OF AN INDEMNITY BOND WILL BE REQUIRED BEFORE", { x: ML, y: slotY + 92, size: 8, font: fonts.reg, color: C.label });
+  txt(page, "ANY CASHIER'S CHECK OF THIS BANK WILL BE REPLACED OR", { x: ML, y: slotY + 82, size: 8, font: fonts.reg, color: C.label });
+  txt(page, "REFUNDED IN THE EVENT IT IS LOST, MISPLACED, OR STOLEN.", { x: ML, y: slotY + 72, size: 8, font: fonts.reg, color: C.label });
 
-  /* ── Authorized Signature (right side) ── */
+  /* ── Authorized Signature ── */
   rule(page, 318, MR, slotY + 65);
   txt(page, "Authorized Signature", { x: 358, y: slotY + 57, size: 9, font: fonts.reg, color: C.dim });
 
-  drawMicrBand(page, data, checkNumber, slotY, fonts);
+  drawMicrBand(page, data, checkNumber, slotY, fonts, data.checkType);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    PAGE GENERATORS
    ═══════════════════════════════════════════════════════════════════════════ */
-
-/** Render a slot separator (dashed cut line between checks on same page) */
 function drawSlotSeparator(page: ReturnType<PDFDocument["addPage"]>, y: number) {
-  page.drawLine({
-    start: { x: 0, y }, end: { x: CHECK_W, y },
-    thickness: 0.4,
-    color: rgb(0.65, 0.68, 0.72),
-    dashArray: [4, 5],
-  });
+  page.drawLine({ start: { x:0, y }, end: { x:CHECK_W, y },
+    thickness: 0.4, color: rgb(0.65,0.68,0.72), dashArray: [4,5] });
 }
 
-/* ── Business check — 3 per page ── */
-export async function generateBusinessCheckPdf(data: CheckData): Promise<Uint8Array> {
-  const doc   = await PDFDocument.create();
+export async function generateBusinessCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
   const fonts = await embedFonts(doc);
   const perPage = 3;
-  const pages   = Math.ceil(data.quantity / perPage);
-
+  const pages = Math.ceil(data.quantity / perPage);
   for (let pi = 0; pi < pages; pi++) {
     const page = doc.addPage([LETTER_W, LETTER_H]);
     for (let slot = 0; slot < perPage; slot++) {
       const idx = pi * perPage + slot;
       if (idx >= data.quantity) break;
       const checkNum = data.startingCheckNumber + idx;
-      /* Slots fill top→bottom; slotY = bottom of this check slot */
       const slotY = LETTER_H - (slot + 1) * CHECK_H;
       if (slot > 0) drawSlotSeparator(page, slotY + CHECK_H);
-      await drawBusinessCheck(page, doc, data, checkNum, slotY, fonts);
+      await drawBusinessCheck(page, doc, data, checkNum, slotY, fonts, printMode, backgroundColor);
     }
   }
   return doc.save();
 }
 
-/* ── Cashier check — 1 per page, centred vertically ── */
-export async function generateCashierCheckPdf(data: CheckData): Promise<Uint8Array> {
-  const doc   = await PDFDocument.create();
+export async function generateCashierCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
   const fonts = await embedFonts(doc);
-
   for (let i = 0; i < data.quantity; i++) {
-    const page  = doc.addPage([LETTER_W, LETTER_H]);
-    /* Centre the 3.5" check on the 11" page */
+    const page = doc.addPage([LETTER_W, LETTER_H]);
     const slotY = (LETTER_H - CHECK_H) / 2;
-    await drawCashierCheck(page, doc, data, data.startingCheckNumber + i, slotY, fonts);
+    await drawCashierCheck(page, doc, data, data.startingCheckNumber + i, slotY, fonts, printMode, backgroundColor);
   }
   return doc.save();
 }
 
-/* ── Personal check — 3 per page ── */
-export async function generatePersonalCheckPdf(data: CheckData): Promise<Uint8Array> {
-  const doc   = await PDFDocument.create();
+export async function generatePersonalCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
   const fonts = await embedFonts(doc);
   const perPage = 3;
-  const pages   = Math.ceil(data.quantity / perPage);
-
+  const pages = Math.ceil(data.quantity / perPage);
   for (let pi = 0; pi < pages; pi++) {
     const page = doc.addPage([LETTER_W, LETTER_H]);
     for (let slot = 0; slot < perPage; slot++) {
@@ -541,28 +487,28 @@ export async function generatePersonalCheckPdf(data: CheckData): Promise<Uint8Ar
       const checkNum = data.startingCheckNumber + idx;
       const slotY = LETTER_H - (slot + 1) * CHECK_H;
       if (slot > 0) drawSlotSeparator(page, slotY + CHECK_H);
-      await drawPersonalCheck(page, doc, data, checkNum, slotY, fonts);
+      await drawPersonalCheck(page, doc, data, checkNum, slotY, fonts, printMode, backgroundColor);
     }
   }
   return doc.save();
 }
 
 /* ── Dispatch ── */
-export async function generateCheckPdf(data: CheckData): Promise<Uint8Array> {
+export async function generateCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor): Promise<Uint8Array> {
   switch (data.templateId) {
-    case "business-3up":      return generateBusinessCheckPdf(data);
-    case "cashier":           return generateCashierCheckPdf(data);
+    case "business-3up":      return generateBusinessCheckPdf(data, printMode, backgroundColor);
+    case "cashier":           return generateCashierCheckPdf(data, printMode, backgroundColor);
     case "personal-standard":
-    default:                  return generatePersonalCheckPdf(data);
+    default:                  return generatePersonalCheckPdf(data, printMode, backgroundColor);
   }
 }
 
-/** Trigger a browser download for a PDF blob */
+/* ── Download helper ── */
 export function downloadPdf(bytes: Uint8Array, filename: string): void {
-  const blob = new Blob([bytes], { type: "application/pdf" });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement("a");
-  a.href     = url;
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
