@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -57,6 +57,7 @@ export function SimpleMicrEditor({
   initialPadding = 4,
 }: SimpleMicrEditorProps) {
   const [checkNumberPadding, setCheckNumberPadding] = useState(initialPadding);
+  const micrToggle = useId();
   const [useCustomFormat, setUseCustomFormat] = useState(false);
   const [customFormatLetters, setCustomFormatLetters] = useState('');
   
@@ -67,11 +68,15 @@ export function SimpleMicrEditor({
     const account = accountNumber.replace(/\D/g, '').slice(0, 17);
     const checkStr = String(checkNumber).padStart(checkNumberPadding, '0');
 
-    if (checkType === 'business') {
-      return lettersToSymbols(`C${checkStr}C ${routing} ${account}D`);
-    } else {
-      return lettersToSymbols(`C${routing}C ${account} D${checkStr}D`);
-    }
+   if (checkType === 'business') {
+  return lettersToSymbols(`C${checkStr}C ${routing} ${account}D`);
+} else if (checkType === 'cashier') {
+  // Format: B<check>B C<routing>C <account>B
+  return lettersToSymbols(`B${checkStr}B C${routing}C ${account}B`);
+} else {
+  // personal
+  return lettersToSymbols(`C${routing}C ${account} D${checkStr}D`);
+}
   }, [routingNumber, accountNumber, checkNumber, checkType, checkNumberPadding]);
 
   // When custom mode is toggled, initialize with the default (converted to letters for editing)
@@ -162,12 +167,12 @@ export function SimpleMicrEditor({
         <div className="flex items-center gap-2">
           <input
             type="checkbox"
-            id="useCustomMicr"
+            id={micrToggle}
             checked={useCustomFormat}
             onChange={(e) => setUseCustomFormat(e.target.checked)}
             className="h-4 w-4 rounded border-gray-300"
           />
-          <Label htmlFor="useCustomMicr" className="text-sm font-medium">
+          <Label htmlFor={micrToggle} className="text-sm font-medium">
             Override with custom MICR line
           </Label>
         </div>
@@ -199,7 +204,7 @@ export function SimpleMicrEditor({
 
             <div className="border rounded-md p-3 bg-background">
               <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-                Your custom MICR preview (symbols)
+                Stored MICR symbols
               </Label>
               <p className="font-mono text-sm break-all">{previewSymbols}</p>
             </div>
@@ -209,13 +214,13 @@ export function SimpleMicrEditor({
         {/* Final MICR preview (what will be saved) */}
         <div className="bg-blue-50 border border-blue-200 rounded-md p-3">
           <Label className="text-xs font-semibold text-blue-800 uppercase tracking-wider">
-            Saved MICR line (printed on check)
+            MICR data
           </Label>
           <p className="font-mono text-sm break-all text-blue-900 mt-1">
             {useCustomFormat ? previewSymbols : defaultFormatSymbols}
           </p>
           <p className="text-xs text-blue-600 mt-1">
-            This exact string will be used in the PDF and preview.
+            Print Preview shows this data in the embedded MICR font.
           </p>
         </div>
       </CardContent>

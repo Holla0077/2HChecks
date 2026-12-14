@@ -1,20 +1,18 @@
+import { applicationServices } from "@/platform/services";
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { PlusCircle, FileText, Clock, Settings, ChevronRight, Trash2, Download, Eye } from "lucide-react";
+import { PlusCircle, FileText, Clock, Printer, Archive, PencilLine, Trash2, Download, Eye } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { CHECK_TEMPLATES, getSavedOrders, deleteOrder, type SavedOrder } from "@/lib/checkTypes";
-import { generateCheckPdf, downloadPdf } from "@/lib/pdfGenerator";
+import { getSavedOrders, deleteOrder, type SavedOrder } from "@/lib/checkTypes";
 import { useToast } from "@/hooks/use-toast";
 import { Pencil } from "lucide-react";
-import type { CheckData } from "@/lib/checkTypes";
 
 export default function Dashboard() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [orders, setOrders] = useState<SavedOrder[]>(getSavedOrders());
-  const [generatingId, setGeneratingId] = useState<string | null>(null);
 
   const handleEdit = (order: SavedOrder) => {
     const type = order.checkData.checkType;
@@ -33,27 +31,13 @@ export default function Dashboard() {
     setOrders(getSavedOrders());
   }
 
-  function handleDelete(orderId: string) {
-    deleteOrder(orderId);
-    refreshOrders();
-    toast({ title: "Order deleted" });
-  }
-
-  async function handleDownload(order: SavedOrder) {
-    setGeneratingId(order.id);
+  async function handleDelete(orderId: string) {
     try {
-      const bytes = await generateCheckPdf(
-  order.checkData,
-  order.checkData.printMode || 'blank',
-  order.checkData.backgroundColor || '#E8F4FD'
-);
-      const filename = `checks_${order.checkData.accountHolderName.replace(/\s+/g, "_")}_${order.checkData.startingCheckNumber}.pdf`;
-      downloadPdf(bytes, filename);
-      toast({ title: "PDF downloaded successfully" });
-    } catch (err) {
-      toast({ title: "PDF generation failed", description: String(err), variant: "destructive" });
-    } finally {
-      setGeneratingId(null);
+      await deleteOrder(orderId);
+      refreshOrders();
+      toast({ title: "Order deleted" });
+    } catch {
+      toast({ title: "Could not delete the order", variant: "destructive" });
     }
   }
 
@@ -64,57 +48,30 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="flex-1 p-6 max-w-5xl mx-auto w-full">
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-foreground" data-testid="text-dashboard-title">Check Designer</h1>
-        <p className="text-muted-foreground mt-1">Design, preview, and print bank-compliant checks</p>
-      </div>
-
-      {/* Quick actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <Button
-  size="lg"
-  className="h-16 text-base flex gap-3 justify-start px-5"
-  onClick={() => setLocation("/templates")}   // ← changed from "/builder"
-  data-testid="button-new-check-order"
->
-  <PlusCircle className="w-5 h-5 shrink-0" />
-  New Check Order
-</Button>
-        <Button
-          variant="outline"
-          size="lg"
-          className="h-16 text-base flex gap-3 justify-start px-5"
-          onClick={() => setLocation("/templates")}
-          data-testid="button-view-templates"
-        >
-          <FileText className="w-5 h-5 shrink-0" />
-          Browse Templates
-        </Button>
-        <Button
-          variant="outline"
-          size="lg"
-          className="h-16 text-base flex gap-3 justify-start px-5"
-          onClick={() => setLocation("/settings")}
-          data-testid="button-settings"
-        >
-          <Settings className="w-5 h-5 shrink-0" />
-          Settings
-        </Button>
-      </div>
+    <div className="workspace-page">
+      <header className="workspace-page-header dashboard-header">
+        <div>
+          <h1 data-testid="text-dashboard-title">GANYA</h1>
+          <p>Manage your checks and recent orders.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setLocation("/templates")} data-testid="button-browse-templates"><FileText /> Browse templates</Button>
+          <Button onClick={() => setLocation("/new-check")} data-testid="button-new-check"><PlusCircle /> New check order</Button>
+        </div>
+      </header>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+      <div className="dashboard-stats">
         {[
-          { label: "Total Orders", value: orders.length },
-          { label: "Drafts", value: orders.filter(o => o.status === "draft").length },
-          { label: "Printed", value: orders.filter(o => o.status === "printed").length },
-          { label: "Exported", value: orders.filter(o => o.status === "exported").length },
+          { label: "Total Orders", Icon: FileText, value: orders.length },
+          { label: "Drafts", Icon: PencilLine, value: orders.filter(o => o.status === "draft").length },
+          { label: "Printed", Icon: Printer, value: orders.filter(o => o.status === "printed").length },
+          { label: "Exported", Icon: Archive, value: orders.filter(o => o.status === "exported").length },
         ].map(stat => (
-          <Card key={stat.label} className="text-center py-4">
+          <Card key={stat.label} className="dashboard-stat">
             <CardContent className="p-0">
-              <div className="text-3xl font-bold text-primary" data-testid={`text-stat-${stat.label.toLowerCase().replace(/\s+/g, "-")}`}>{stat.value}</div>
+              <span className="stat-icon"><stat.Icon className="size-4" /></span>
+              <div className="text-2xl font-semibold tracking-tight tabular-nums" data-testid={`text-stat-${stat.label.toLowerCase().replace(/\s+/g, "-")}`}>{stat.value}</div>
               <div className="text-xs text-muted-foreground mt-1">{stat.label}</div>
             </CardContent>
           </Card>
@@ -132,37 +89,37 @@ export default function Dashboard() {
         </CardHeader>
         <CardContent>
           {orders.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <FileText className="w-12 h-12 mx-auto mb-3 opacity-30" />
+            <div className="dashboard-empty">
+              <FileText className="size-5 mx-auto mb-2 text-primary" />
               <p className="font-medium">No orders yet</p>
               <p className="text-sm mt-1">Create your first check order to get started</p>
-              <Button className="mt-4" onClick={() => setLocation("/builder")} data-testid="button-create-first-order">
+              <Button className="mt-4" onClick={() => setLocation("/new-check")} data-testid="button-create-first-order">
                 Create Order
               </Button>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y rounded-lg border">
               {orders.map((order) => (
                 <div
                   key={order.id}
-                  className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-accent/30 transition-colors"
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 hover:bg-accent/30 transition-colors"
                   data-testid={`card-order-${order.id}`}
                 >
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="font-medium text-sm truncate">{order.checkData.accountHolderName || "Unnamed"}</span>
+                      <span className="font-medium text-sm truncate">{order.checkData.checkType === "cashier" ? "Cashier’s check" : order.checkData.checkType === "business" ? "Business check" : "Personal check"}</span>
                       <span className={`text-xs px-2 py-0.5 rounded-full border ${statusColors[order.status]}`}>
                         {order.status}
                       </span>
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {order.checkData.bankName} · #{order.checkData.startingCheckNumber} · {order.checkData.quantity} check{order.checkData.quantity > 1 ? "s" : ""}
+                      Account ••••{order.checkData.accountNumber.length > 4 ? order.checkData.accountNumber.slice(-4) : ""} · {order.checkData.quantity} check{order.checkData.quantity > 1 ? "s" : ""}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {new Date(order.orderDate).toLocaleDateString()}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 ml-3">
+                  <div className="flex items-center gap-0.5">
                     
                    <Button
   variant="ghost"
@@ -176,16 +133,16 @@ export default function Dashboard() {
                       variant="ghost"
                       size="icon"
                       onClick={() => setLocation(`/preview/${order.id}`)}
-                      data-testid={`button-preview-order-${order.id}`}
+                      aria-label="Preview order" data-testid={`button-preview-order-${order.id}`}
                     >
                       <Eye className="w-4 h-4" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
-                      disabled={generatingId === order.id}
-                      onClick={() => handleDownload(order)}
-                      data-testid={`button-download-order-${order.id}`}
+                      disabled={!applicationServices().output}
+                      onClick={() => setLocation("/preview/" + order.id)}
+                      aria-label="Open PDF export" data-testid={`button-download-order-${order.id}`}
                     >
                       <Download className="w-4 h-4" />
                     </Button>
@@ -193,7 +150,7 @@ export default function Dashboard() {
                       variant="ghost"
                       size="icon"
                       onClick={() => handleDelete(order.id)}
-                      data-testid={`button-delete-order-${order.id}`}
+                      aria-label="Delete order" data-testid={`button-delete-order-${order.id}`}
                     >
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>

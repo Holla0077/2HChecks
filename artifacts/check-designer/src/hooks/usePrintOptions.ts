@@ -1,23 +1,27 @@
-import { useState } from 'react';
+import { useState } from "react";
+import { CHECK_BACKGROUNDS, inferBackground, isCheckBackground, normalizeColor, type BackgroundColor, type CheckBackground } from "../lib/checkBackgrounds";
 
-export type PrintMode = 'blank' | 'background';
-export type BackgroundColor = '#E8F4FD' | '#FFF8E1' | '#E8F5E9';
+export type { BackgroundColor } from "../lib/checkBackgrounds";
+export type PrintMode = "blank" | "background";
 
-export const backgroundColors: { name: string; hex: BackgroundColor }[] = [
-  { name: 'Light Blue', hex: '#E8F4FD' },
-  { name: 'Light Yellow', hex: '#FFF8E1' },
-  { name: 'Light Green', hex: '#E8F5E9' },
-];
+export function usePrintOptions(requestedBackground?: string | null) {
+  const initial = isCheckBackground(requestedBackground) ? requestedBackground : "blue";
+  const [printMode, setPrintMode] = useState<PrintMode>(isCheckBackground(requestedBackground) ? "background" : "blank");
+  const [backgroundStyle, setBackgroundStyle] = useState<CheckBackground>(initial);
+  const [backgroundColor, setBackgroundColor] = useState<BackgroundColor>(CHECK_BACKGROUNDS[initial].color);
+  const [backgroundImage, setBackgroundImage] = useState<string>();
 
-export function usePrintOptions() {
-  const [printMode, setPrintMode] = useState<PrintMode>('blank');
-  const [backgroundColor, setBackgroundColor] = useState<BackgroundColor>('#E8F4FD');
+  function selectBackground(style: CheckBackground) {
+    setBackgroundStyle(style);
+    setBackgroundColor(CHECK_BACKGROUNDS[style].color);
+  }
 
-  return {
-    printMode,
-    setPrintMode,
-    backgroundColor,
-    setBackgroundColor,
-    backgroundColors,
-  };
+  function restoreBackground(style: CheckBackground | undefined, color: string | undefined, image: string | undefined) {
+    setBackgroundStyle(isCheckBackground(style) ? style : inferBackground(color));
+    setBackgroundColor(normalizeColor(color));
+    setBackgroundImage(image);
+  }
+
+  return { printMode, setPrintMode, backgroundStyle, selectBackground, backgroundColor, setBackgroundColor,
+    backgroundImage: backgroundStyle === "custom" ? backgroundImage : undefined, setBackgroundImage, restoreBackground };
 }

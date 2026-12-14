@@ -6,7 +6,11 @@
     "dev": "vite",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
+    "desktop:build": "node electron/build.mjs",
+    "desktop:start": "node electron/build.mjs && electron dist/desktop-app",
+    "desktop:pack": "node electron/build.mjs && electron-builder --config electron-builder.cjs --win --x64 --dir",
+    "desktop:dist": "node electron/build.mjs && node electron/dist-installers.mjs"
   },
   "private": true,
   "devDependencies": {
@@ -16,6 +20,8 @@
     "lightningcss-win32-x64-msvc": "^1.32.0",
     "prettier": "^3.8.1",
     "typescript": "~5.9.2",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.1"
   }
 }

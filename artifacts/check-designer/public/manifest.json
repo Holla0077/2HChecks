@@ -1,6 +1,6 @@
 {
-  "name": "Check Designer & Printer",
-  "short_name": "Check Designer",
+  "name": "GANYA",
+  "short_name": "GANYA",
   "description": "Design and print bank-compliant checks offline. Supports business, cashier, and personal checks with MICR E-13B and PDF export.",
   "start_url": "/",
   "scope": "/",

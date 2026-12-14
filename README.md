@@ -1,4 +1,4 @@
-# 2HChecks
+# GANYA
 
 A React-based web application for designing and printing professional checks in standard full-size format (8.5" x 11" check stock). Supports personal, business, and cashier's checks with MICR encoding for bank compliance.
 

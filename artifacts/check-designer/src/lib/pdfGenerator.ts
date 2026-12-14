@@ -1,3 +1,8 @@
+import { CHECK_DIMENSIONS } from "./templateConfig";
+import { backgroundFill, normalizeColor } from "./checkBackgrounds";
+import { resolveTemplate, TEMPLATE_CATEGORIES, type CheckTemplate } from "./templateRegistry";
+import { HEIGHT, WIDTH, defaultCheckLayout, layoutItems, layoutItemsForTemplate, loadLayout, type CheckLayout } from "./checkLayout";
+import { FIELD_DEFAULTS, FIELD_IDS, loadBusinessLayout } from "./businessLayout";
 /**
  * PDF Generator — Bank-Compliant Check Printing
  *
@@ -17,21 +22,19 @@
  *   - Memo & Signature on same line at y = 60 (just above MICR band)
  */
 
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
-import type { CheckData } from "./checkTypes";
-import { generateMicrLine } from "./micrGenerator";
-import type { PrintMode, BackgroundColor } from "../hooks/usePrintOptions";
+import { PDFDocument, rgb } from "pdf-lib";
+import serifRegular from "@fontsource/noto-serif/files/noto-serif-latin-400-normal.woff?url";
+import serifBold from "@fontsource/noto-serif/files/noto-serif-latin-700-normal.woff?url";
+import type { BackgroundColor, CheckData, PrintMode } from "./checkTypes";
+import { generateMicrLine, getMicrFontLine } from "./micrGenerator";
 
 /* ── Constants ───────────────────────────────────────────────────────────── */
-const PPI      = 72;
-const LETTER_W = 8.5 * PPI;   // 612
-const LETTER_H = 11  * PPI;   // 792
-const CHECK_W  = 8.5 * PPI;   // 612
-const CHECK_H  = 3.5 * PPI;   // 252
+const CHECK_W = CHECK_DIMENSIONS.width;
+const CHECK_H = CHECK_DIMENSIONS.height;
 
 const ML = 18;                 // left  margin (0.25")
 const MR = CHECK_W - 18;      // right content edge (594)
-const MICR_BAND = 45;         // MICR clear-band height (0.625")
+const MICR_BAND = CHECK_DIMENSIONS.micrBand;
 
 /* ── Colour palette ───────────────────────────────────────────────────────── */
 const C = {
@@ -51,38 +54,36 @@ const C = {
 type Fonts = {
   reg  : Awaited<ReturnType<PDFDocument["embedFont"]>>;
   bold : Awaited<ReturnType<PDFDocument["embedFont"]>>;
-  mono : Awaited<ReturnType<PDFDocument["embedFont"]>>;
   micr : Awaited<ReturnType<PDFDocument["embedFont"]>>;
 };
 
-async function embedFonts(doc: PDFDocument): Promise<Fonts> {
-  const fontkit = await import('@pdf-lib/fontkit');
+const fontCharacters = new WeakMap<Fonts["reg"], Set<number>>();
+
+async function embedFonts(doc: PDFDocument, typography: CheckTemplate["typography"]): Promise<Fonts> {
+  const fontkit = await import("@pdf-lib/fontkit");
   doc.registerFontkit(fontkit.default || fontkit);
-
-  let micrFont = await doc.embedFont(StandardFonts.Courier);
-  try {
-    const resp = await fetch('/fonts/micr-e13b.ttf');
-    if (resp.ok) {
-      const bytes = new Uint8Array(await resp.arrayBuffer());
-      micrFont = await doc.embedFont(bytes);
+  const base = new URL(import.meta.env.BASE_URL, window.location.href);
+  const assets = [
+    ["reg", typography.regular, serifRegular],
+    ["bold", typography.bold, serifBold],
+    ["micr", typography.micr, new URL("fonts/micr-e13b.ttf", base).href],
+  ] as const;
+  const fonts = await Promise.all(assets.map(async ([key, label, url]) => {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const font = await doc.embedFont(await response.arrayBuffer(), { subset: true });
+      const characters = new Set(font.getCharacterSet());
+      if (key === "micr" && [..."0123456789ABCD "].some(char => !characters.has(char.charCodeAt(0)))) {
+        throw new Error("Required MICR glyphs are missing");
+      }
+      fontCharacters.set(font, characters);
+      return [key, font] as const;
+    } catch (error) {
+      throw new Error("Required font " + label + " could not be loaded. Restore the application’s rendering resources and try again.", { cause: error });
     }
-  } catch { /* keep Courier as fallback */ }
-
-  return {
-    reg  : await doc.embedFont(StandardFonts.TimesRoman),
-    bold : await doc.embedFont(StandardFonts.TimesRomanBold),
-    mono : await doc.embedFont(StandardFonts.Courier),
-    micr : micrFont,
-  };
-}
-
-/* ── MICR sanitiser (font‑specific mapping: A=Transit, D=On‑Us, C=Amount, B=Dash) ── */
-function sanitizeMicr(line: string): string {
-  return line
-    .replace(/⑆/g, "A")
-    .replace(/⑉/g, "D")
-    .replace(/⑈/g, "C")
-    .replace(/⑇/g, "B");
+  }));
+  return Object.fromEntries(fonts) as Fonts;
 }
 
 /* ── ABA fractional routing (uses custom override if provided) ──────────── */
@@ -99,22 +100,35 @@ function rule(page: ReturnType<PDFDocument["addPage"]>, x1: number, x2: number, 
 function txt(page: ReturnType<PDFDocument["addPage"]>, text: string, opts: {
   x: number; y: number; size: number; font: Fonts["reg"]; color?: typeof C.black; maxWidth?: number;
 }) {
+  const supported = fontCharacters.get(opts.font);
+  const missing = Array.from(text).find(char => char !== "\n" && char !== "\r" && !supported?.has(char.codePointAt(0)!));
+  if (missing) {
+    const code = missing.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+    throw new Error("The embedded font has no glyph for U+" + code + ". Update the check text and try again.");
+  }
   page.drawText(text, { ...opts, color: opts.color ?? C.black });
 }
 
+function hexComponents(hex: string): [number, number, number] {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
+}
+
 /* ── Background fill for print mode ─────────────────────────────────────── */
-function drawBackgroundFill(
-  page: ReturnType<PDFDocument["addPage"]>,
-  slotY: number,
-  backgroundColor: BackgroundColor,
-  printMode: PrintMode
+async function drawCheckBackground(
+  page: ReturnType<PDFDocument["addPage"]>, doc: PDFDocument, data: CheckData,
+  slotY: number, backgroundColor: BackgroundColor, printMode: PrintMode
 ) {
   if (printMode !== "background") return;
-  const hex = backgroundColor.slice(1);
-  const r = parseInt(hex.slice(0,2),16)/255;
-  const g = parseInt(hex.slice(2,4),16)/255;
-  const b = parseInt(hex.slice(4,6),16)/255;
-  page.drawRectangle({ x:0, y:slotY, width:CHECK_W, height:CHECK_H, color: rgb(r,g,b) });
+  const color = backgroundFill(data.backgroundStyle, normalizeColor(backgroundColor));
+  page.drawRectangle({ x: 0, y: slotY, width: CHECK_W, height: CHECK_H, color: rgb(...hexComponents(color)) });
+  if (data.backgroundStyle === "minimal") {
+    rule(page, 18, CHECK_W - 18, slotY + CHECK_H - 14, 1, rgb(...hexComponents("#BCC6D0")));
+  }
+  if (data.backgroundStyle === "custom" && data.backgroundImage) {
+    const bodyHeight = CHECK_H - MICR_BAND;
+    await drawCheckImage(page, doc, data.backgroundImage, "Background image", 0, slotY + CHECK_H, CHECK_W, bodyHeight, 0.18);
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -131,9 +145,9 @@ function drawMicrBand(
   // Determine MICR text
   let micrText: string;
   if (data.customMicrFormat) {
-    micrText = sanitizeMicr(data.customMicrFormat);
+    micrText = getMicrFontLine(data.customMicrFormat);
   } else {
-    micrText = sanitizeMicr(generateMicrLine(data.routingNumber, data.accountNumber, checkNumber));
+    micrText = getMicrFontLine(generateMicrLine(data.routingNumber, data.accountNumber, checkNumber));
   }
 
   /* Microprint security strip */
@@ -167,6 +181,82 @@ function drawSecurityBg(page: ReturnType<PDFDocument["addPage"]>, slotY: number)
 /* ═══════════════════════════════════════════════════════════════════════════
    BUSINESS CHECK
    ═══════════════════════════════════════════════════════════════════════════ */
+async function normalizeLayoutImage(url: string): Promise<string> {
+  if (/^data:image\/(png|jpe?g);base64,/i.test(url)) return url;
+  if (!/^data:image\//i.test(url)) throw new Error("Select a valid logo or signature image.");
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Could not prepare the logo or signature for printing.");
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}
+
+async function drawCheckImage(
+  page: ReturnType<PDFDocument["addPage"]>, doc: PDFDocument, url: string, label: string,
+  x: number, y: number, width: number, height: number, opacity = 1
+) {
+  try {
+    const normalized = await normalizeLayoutImage(url);
+    const image = /^data:image\/png;base64,/i.test(normalized) ? await doc.embedPng(normalized) : await doc.embedJpg(normalized);
+    const size = image.scaleToFit(width, height);
+    page.drawImage(image, { ...size, opacity, x: x + (width - size.width) / 2, y: y - (height + size.height) / 2 });
+  } catch (cause) {
+    throw new Error(label + " could not be decoded. Replace the image and try again.", { cause });
+  }
+}
+
+async function drawDefaultImages(page: ReturnType<PDFDocument["addPage"]>, doc: PDFDocument, data: CheckData, slotY: number) {
+  for (const item of layoutItems(data.checkType)) {
+    if (item.kind !== "image") continue;
+    const url = data[item.field];
+    if (url) await drawCheckImage(page, doc, url, item.label, item.x, slotY + HEIGHT - item.y, item.width, item.height);
+  }
+}
+
+async function drawCustomLayout(
+  page: ReturnType<PDFDocument["addPage"]>, doc: PDFDocument, data: CheckData, checkNumber: number,
+  slotY: number, fonts: Fonts, printMode: PrintMode, backgroundColor: BackgroundColor,
+  template?: CheckTemplate, layoutOverride?: CheckLayout
+) {
+  const items = template ? layoutItemsForTemplate(template) : layoutItems(data.checkType);
+  const design = template?.design;
+  const layout = layoutOverride ?? loadLayout(data.checkType, items, design || template?.custom ? template?.id : undefined) ?? (design ? defaultCheckLayout(items) : null);
+  const accent = design ? rgb(...hexComponents(design.accent)) : C.black;
+  if (!layout) return false;
+  for (const item of items) {
+    const f = layout[item.id];
+    if (!f.visible) continue;
+    const y = slotY + HEIGHT - f.y;
+    if (item.kind === "line") { rule(page, f.x, f.x + item.width, y); continue; }
+    if (item.kind === "box") {
+      page.drawRectangle({ x: f.x, y: y - item.height, width: item.width, height: item.height, borderColor: C.rule, borderWidth: 0.75 });
+      continue;
+    }
+    if (item.kind === "image") {
+      const url = data[item.field];
+      if (!url) continue;
+      await drawCheckImage(page, doc, url, item.label, f.x, y, item.width, item.height);
+      continue;
+    }
+    if (item.kind !== "text") continue;
+    const value = item.value({ data, number: checkNumber }).replace(/[\r\n]+/g, " ");
+    if (!value) continue;
+    const font = item.zone === "micr" ? fonts.micr : f.bold ? fonts.bold : fonts.reg;
+    const size = item.zone === "micr" ? 16 : f.size;
+    const width = font.widthOfTextAtSize(value, size);
+    const x = f.x - (item.align === "end" ? width : item.align === "middle" ? width / 2 : 0);
+    if (x < 0 || x + width > WIDTH) throw new Error(item.label + " does not fit. Move it or reduce its font size in Layout Studio.");
+    txt(page, value, { x, y, size, font, color: item.zone === "warning" ? C.secRed : item.zone === "microprint" ? C.micro : (item.id === "bankName" || item.id === "accountHolderName" || item.id === "cashier-title") ? accent : C.black });
+  }
+  return true;
+}
+
 async function drawBusinessCheck(
   page: ReturnType<PDFDocument["addPage"]>,
   pdfDoc: PDFDocument,
@@ -175,9 +265,11 @@ async function drawBusinessCheck(
   slotY: number,
   fonts: Fonts,
   printMode: PrintMode,
-  backgroundColor: BackgroundColor
+  backgroundColor: BackgroundColor,
+  template: CheckTemplate
 ) {
-  drawBackgroundFill(page, slotY, backgroundColor, printMode);
+  if (await drawCustomLayout(page, pdfDoc, data, checkNumber, slotY, fonts, printMode, backgroundColor, template)) return;
+  const layout = loadBusinessLayout();
   drawSecurityBg(page, slotY);
 
   /* ── Header Row ── */
@@ -230,7 +322,7 @@ async function drawBusinessCheck(
   const dateY = slotY + 180;
   txt(page, "Date", { x: 468, y: dateY, size: 10, font: fonts.reg, color: C.label });
   rule(page, 496, 576, dateY - 4);
-  if (data.date) {
+  if (!layout && data.date) {
     txt(page, data.date, { x: 496, y: dateY - 1, size: 10, font: fonts.reg });
   }
 
@@ -241,7 +333,7 @@ async function drawBusinessCheck(
   // Payee Name line
   const payeeLineY = slotY + 132;
   rule(page, 36, 468, payeeLineY);
-  if (data.payeeName) {
+  if (!layout && data.payeeName) {
     txt(page, data.payeeName, { x: 36, y: payeeLineY + 2, size: 11, font: fonts.reg });
   }
 
@@ -252,7 +344,7 @@ async function drawBusinessCheck(
     borderColor: C.rule, borderWidth: 0.75, color: C.bgTint,
   });
   txt(page, "$", { x: 508, y: amountBoxY - 3, size: 14, font: fonts.bold });
-  if (data.amountNumeric) {
+  if (!layout && data.amountNumeric) {
     const amtW = fonts.bold.widthOfTextAtSize(data.amountNumeric, 14);
     txt(page, data.amountNumeric, {
       x: 568 - amtW, y: amountBoxY - 3, size: 14, font: fonts.bold,
@@ -263,7 +355,7 @@ async function drawBusinessCheck(
   const legalY = slotY + 115;
   rule(page, 36, 468, legalY);
   txt(page, "DOLLARS", { x: 472, y: legalY + 2, size: 10, font: fonts.reg, color: C.label });
-  if (data.amountWords) {
+  if (!layout && data.amountWords) {
     txt(page, data.amountWords, { x: 36, y: legalY + 2, size: 11, font: fonts.reg });
   }
 
@@ -277,11 +369,28 @@ async function drawBusinessCheck(
   // Memo Line (bottom-left: 0.5", 0.7")
   txt(page, "Memo", { x: 36, y: sigY, size: 10, font: fonts.reg, color: C.label });
   rule(page, 76, 300, sigY);
-  if (data.memoDefault) {
+  if (!layout && data.memoDefault) {
     txt(page, data.memoDefault.slice(0, 28), { x: 76, y: sigY + 2, size: 11, font: fonts.reg });
   }
 
   /* ── MICR Line ── */
+  if (layout) {
+    for (const key of FIELD_IDS) {
+      const field = layout[key];
+      const value = data[key];
+      if (!field.visible || !value) continue;
+      const font = field.bold ? fonts.bold : fonts.reg;
+      const rightAligned = key === "amountNumeric";
+      const maxWidth = Math.max(1, rightAligned ? field.x - 18 : 594 - field.x);
+      const text = value.replace(/[\r\n]+/g, " ");
+      if (font.widthOfTextAtSize(text, field.size) > maxWidth) {
+        throw new Error(FIELD_DEFAULTS[key].label + " does not fit. Adjust its position or font size in Layout Studio.");
+      }
+      const x = rightAligned ? field.x - font.widthOfTextAtSize(text, field.size) : field.x;
+      txt(page, text, { x, y: slotY + CHECK_H - field.y, size: field.size, font });
+    }
+  }
+  await drawDefaultImages(page, pdfDoc, data, slotY);
   drawMicrBand(page, data, checkNumber, slotY, fonts, 'business');
 }
 
@@ -296,9 +405,10 @@ async function drawPersonalCheck(
   slotY: number,
   fonts: Fonts,
   printMode: PrintMode,
-  backgroundColor: BackgroundColor
+  backgroundColor: BackgroundColor,
+  template: CheckTemplate
 ) {
-  drawBackgroundFill(page, slotY, backgroundColor, printMode);
+  if (await drawCustomLayout(page, _pdfDoc, data, checkNumber, slotY, fonts, printMode, backgroundColor, template)) return;
   drawSecurityBg(page, slotY);
 
   /* ── Name & address ── */
@@ -347,6 +457,7 @@ async function drawPersonalCheck(
   rule(page, 316, MR, memoY - 4);
   txt(page, "Authorized Signature", { x: 344, y: memoY - 12, size: 9, font: fonts.reg, color: C.dim });
 
+  await drawDefaultImages(page, _pdfDoc, data, slotY);
   drawMicrBand(page, data, checkNumber, slotY, fonts, data.checkType);
 }
 
@@ -361,9 +472,10 @@ async function drawCashierCheck(
   slotY: number,
   fonts: Fonts,
   printMode: PrintMode,
-  backgroundColor: BackgroundColor
+  backgroundColor: BackgroundColor,
+  template: CheckTemplate
 ) {
-  drawBackgroundFill(page, slotY, backgroundColor, printMode);
+  if (await drawCustomLayout(page, _pdfDoc, data, checkNumber, slotY, fonts, printMode, backgroundColor, template)) return;
   drawSecurityBg(page, slotY);
 
   /* ── Warning banner ── */
@@ -433,6 +545,7 @@ async function drawCashierCheck(
   rule(page, 318, MR, slotY + 65);
   txt(page, "Authorized Signature", { x: 358, y: slotY + 57, size: 9, font: fonts.reg, color: C.dim });
 
+  await drawDefaultImages(page, _pdfDoc, data, slotY);
   drawMicrBand(page, data, checkNumber, slotY, fonts, data.checkType);
 }
 
@@ -444,74 +557,40 @@ function drawSlotSeparator(page: ReturnType<PDFDocument["addPage"]>, y: number) 
     thickness: 0.4, color: rgb(0.65,0.68,0.72), dashArray: [4,5] });
 }
 
-export async function generateBusinessCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor): Promise<Uint8Array> {
+const legacyDrawers = { personal: drawPersonalCheck, business: drawBusinessCheck, cashier: drawCashierCheck };
+
+export async function generateCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor,
+  options?: { template?: CheckTemplate; specimen?: true; layout?: CheckLayout }
+): Promise<Uint8Array> {
+  const template = options?.template ?? resolveTemplate(data.templateId, data.checkType);
+  const category = TEMPLATE_CATEGORIES[template.checkType];
+  const { slots } = category;
   const doc = await PDFDocument.create();
-  const fonts = await embedFonts(doc);
-  const perPage = 3;
-  const pages = Math.ceil(data.quantity / perPage);
-  for (let pi = 0; pi < pages; pi++) {
-    const page = doc.addPage([LETTER_W, LETTER_H]);
-    for (let slot = 0; slot < perPage; slot++) {
-      const idx = pi * perPage + slot;
-      if (idx >= data.quantity) break;
-      const checkNum = data.startingCheckNumber + idx;
-      const slotY = LETTER_H - (slot + 1) * CHECK_H;
-      if (slot > 0) drawSlotSeparator(page, slotY + CHECK_H);
-      await drawBusinessCheck(page, doc, data, checkNum, slotY, fonts, printMode, backgroundColor);
+  const fonts = await embedFonts(doc, template.typography);
+  const { pageWidth, pageHeight, width, height, micrBand } = template.dimensions;
+  for (let first = 0; first < data.quantity; first += slots.length) {
+    const page = doc.addPage([pageWidth, pageHeight]);
+    for (const [index, slotY] of slots.entries()) {
+      const checkIndex = first + index;
+      if (checkIndex >= data.quantity) break;
+      if (index > 0) drawSlotSeparator(page, slotY + CHECK_H);
+      await drawCheckBackground(page, doc, data, slotY, backgroundColor, printMode);
+      if (template.artwork && printMode === "background") {
+        await drawCheckImage(page, doc, template.artwork, "Template artwork", 0, slotY + height, width, height - micrBand);
+      }
+      const number = data.startingCheckNumber + checkIndex;
+      if (template.design || options?.layout) {
+        await drawCustomLayout(page, doc, data, number, slotY, fonts, printMode, backgroundColor, template, options?.layout);
+      } else {
+        await legacyDrawers[template.checkType](page, doc, data, number, slotY, fonts, printMode, backgroundColor, template);
+      }
+      if (options?.specimen) {
+        const text = "NON-NEGOTIABLE SPECIMEN";
+        const size = 22;
+        const width = fonts.bold.widthOfTextAtSize(text, size);
+        page.drawText(text, { x: (CHECK_W - width) / 2, y: slotY + 95, size, font: fonts.bold, color: C.secRed, opacity: 0.75 });
+      }
     }
   }
   return doc.save();
-}
-
-export async function generateCashierCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const fonts = await embedFonts(doc);
-  for (let i = 0; i < data.quantity; i++) {
-    const page = doc.addPage([LETTER_W, LETTER_H]);
-    const slotY = (LETTER_H - CHECK_H) / 2;
-    await drawCashierCheck(page, doc, data, data.startingCheckNumber + i, slotY, fonts, printMode, backgroundColor);
-  }
-  return doc.save();
-}
-
-export async function generatePersonalCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const fonts = await embedFonts(doc);
-  const perPage = 3;
-  const pages = Math.ceil(data.quantity / perPage);
-  for (let pi = 0; pi < pages; pi++) {
-    const page = doc.addPage([LETTER_W, LETTER_H]);
-    for (let slot = 0; slot < perPage; slot++) {
-      const idx = pi * perPage + slot;
-      if (idx >= data.quantity) break;
-      const checkNum = data.startingCheckNumber + idx;
-      const slotY = LETTER_H - (slot + 1) * CHECK_H;
-      if (slot > 0) drawSlotSeparator(page, slotY + CHECK_H);
-      await drawPersonalCheck(page, doc, data, checkNum, slotY, fonts, printMode, backgroundColor);
-    }
-  }
-  return doc.save();
-}
-
-/* ── Dispatch ── */
-export async function generateCheckPdf(data: CheckData, printMode: PrintMode, backgroundColor: BackgroundColor): Promise<Uint8Array> {
-  switch (data.templateId) {
-    case "business-3up":      return generateBusinessCheckPdf(data, printMode, backgroundColor);
-    case "cashier":           return generateCashierCheckPdf(data, printMode, backgroundColor);
-    case "personal-standard":
-    default:                  return generatePersonalCheckPdf(data, printMode, backgroundColor);
-  }
-}
-
-/* ── Download helper ── */
-export function downloadPdf(bytes: Uint8Array, filename: string): void {
-  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }

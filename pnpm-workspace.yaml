@@ -4,6 +4,9 @@ packages:
   - lib/integrations/*
   - scripts
 
+allowBuilds:
+  electron: true
+  esbuild: true
 autoInstallPeers: false
 
 catalog:

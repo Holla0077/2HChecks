@@ -1,10 +1,12 @@
+import { applicationServices } from "@/platform/services";
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { ArrowLeft, Trash2, Download, Shield, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { getSavedOrders, deleteOrder } from "@/lib/checkTypes";
+import { getSavedOrders } from "@/lib/checkTypes";
+import { clearOrders } from "@/lib/orderClient";
 import { useToast } from "@/hooks/use-toast";
 
 export default function Settings() {
@@ -12,28 +14,26 @@ export default function Settings() {
   const { toast } = useToast();
   const [orderCount, setOrderCount] = useState(getSavedOrders().length);
 
-  function handleClearAll() {
-    const orders = getSavedOrders();
-    orders.forEach((o) => deleteOrder(o.id));
-    setOrderCount(0);
-    toast({ title: "All orders cleared" });
+  async function handleClearAll() {
+    try {
+      if (!await clearOrders()) return;
+      setOrderCount(0);
+      toast({ title: "All orders cleared" });
+    } catch {
+      toast({ title: "Could not clear order history", variant: "destructive" });
+    }
   }
 
-  function handleExportData() {
-    const orders = getSavedOrders();
-    const json = JSON.stringify(orders, null, 2);
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "check_designer_backup.json";
-    a.click();
-    URL.revokeObjectURL(url);
-    toast({ title: "Data exported as JSON" });
+  async function handleExportData() {
+    try {
+      if ((await applicationServices().backup?.())) toast({ title: "Encrypted backup saved" });
+    } catch {
+      toast({ title: "Could not save the encrypted backup", variant: "destructive" });
+    }
   }
 
   return (
-    <div className="flex-1 p-6 max-w-2xl mx-auto w-full">
+    <div className="workspace-page workspace-settings">
       <div className="flex items-center gap-3 mb-6">
         <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back">
           <ArrowLeft className="w-5 h-5" />
@@ -46,7 +46,7 @@ export default function Settings() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Local Storage</CardTitle>
-            <CardDescription>All data is stored locally in your browser</CardDescription>
+            <CardDescription>{applicationServices().backup ? "Orders are encrypted and stored in your Windows profile." : "Orders are kept in memory for this browser session."}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex justify-between text-sm">
@@ -59,10 +59,11 @@ export default function Settings() {
                 variant="outline"
                 size="sm"
                 onClick={handleExportData}
+                disabled={!applicationServices().backup}
                 data-testid="button-export-data"
               >
                 <Download className="w-4 h-4 mr-2" />
-                Export All Data
+                Save Encrypted Backup
               </Button>
               <Button
                 variant="destructive"
@@ -136,8 +137,8 @@ export default function Settings() {
             <CardTitle className="text-base">About</CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground space-y-1">
-            <p>Check Designer v1.0</p>
-            <p>Offline-capable browser application for designing and printing bank-compliant checks.</p>
+            <p>GANYA</p>
+            <p>Offline-capable application for designing and printing bank-compliant checks.</p>
             <p className="mt-2">All data stored locally — no server required.</p>
           </CardContent>
         </Card>

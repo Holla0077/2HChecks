@@ -1,164 +1,92 @@
+import { CHECK_BACKGROUNDS, DEFAULT_BACKGROUND, type CheckBackground } from "@/lib/checkBackgrounds";
+import { useState } from "react";
 import { useLocation } from "wouter";
-import { CheckSquare, FileText, CreditCard } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ArrowRight, Building2, Landmark, Wallet } from "lucide-react";
+import { LayoutArtwork } from "@/components/LayoutArtwork";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { CHECK_TEMPLATES, type CheckTemplate } from "@/lib/checkTypes";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { defaultCheckLayout, layoutItemsForTemplate } from "@/lib/checkLayout";
+import { DEFAULT_TEMPLATE_BANK, TEMPLATE_BANKS, TEMPLATE_CATEGORIES, templatesForBank, type TemplateBank } from "@/lib/templateRegistry";
+import type { CheckType } from "@/lib/checkTypes";
 
-const TEMPLATE_ICONS: Record<string, typeof CheckSquare> = {
-  "business-3up":    FileText,
-  "cashier":         CheckSquare,
-  "personal-standard": CreditCard,
-};
-
-const LAYOUT_LABELS: Record<CheckTemplate["layout"], string> = {
-  single:      "1 per page",
-  "3-per-page": "3 per page",
-};
-
-/* Distinct mini-preview markup per template */
-function MiniPreview({ templateId }: { templateId: string }) {
-  if (templateId === "cashier") {
-    return (
-      <div className="rounded border bg-amber-50/50 p-3 font-mono text-[9px] text-gray-600 space-y-1.5">
-        <div className="text-center font-bold text-blue-900 text-[11px]">FIRST NATIONAL BANK</div>
-        <div className="text-center text-[8px] tracking-widest text-blue-700">CASHIER'S CHECK</div>
-        <div className="flex justify-end text-[8px]">No. 001001</div>
-        <div className="mt-1 flex justify-between items-end">
-          <span>PAY TO: ________________________</span>
-          <span className="border px-2 py-0.5">$ _______</span>
-        </div>
-        <div>________________________________ DOLLARS</div>
-        <div className="border bg-blue-50/50 px-1 py-0.5 text-[7px] text-center mt-1">
-          NON-NEGOTIABLE • PAYABLE IN U.S. FUNDS ONLY
-        </div>
-        <div className="flex justify-end border-t pt-1 text-[8px]">
-          <span className="border-b border-gray-400 min-w-[100px]">Authorized Signature</span>
-        </div>
-        <div className="border-t pt-1.5 text-[8px] tracking-widest text-gray-500">
-          ⑆123456789⑆ 0001234567⑈ 001001⑉
-        </div>
-      </div>
-    );
-  }
-
-  if (templateId === "business-3up") {
-    return (
-      <div className="rounded border bg-amber-50/50 p-3 font-mono text-[9px] text-gray-600 space-y-1.5">
-        <div className="flex justify-between">
-          <div>
-            <div className="font-bold text-blue-900">ACME CORPORATION</div>
-            <div>123 Business Ave, Suite 100</div>
-          </div>
-          <span>No. 1001</span>
-        </div>
-        <div className="mt-1 flex justify-between items-end">
-          <span>PAY TO: ________________________</span>
-          <span className="border px-2 py-0.5">$ _______</span>
-        </div>
-        <div>__________________________ DOLLARS</div>
-        <div className="flex justify-between mt-1 text-[8px]">
-          <span>MEMO: ____________</span>
-          <span>Signature: ____________</span>
-        </div>
-        <div className="border-t pt-1.5 text-[8px] tracking-widest text-gray-500">
-          ⑆123456789⑆ 0001234567⑈ 001001⑉
-        </div>
-      </div>
-    );
-  }
-
-  /* personal-standard */
-  return (
-    <div className="rounded border bg-amber-50/50 p-3 font-mono text-[9px] text-gray-600 space-y-1.5">
-      <div className="flex justify-between">
-        <div>
-          <div className="font-bold text-blue-900">PERSONAL CHECK</div>
-          <div className="text-[8px]">123 Main Street</div>
-        </div>
-        <span>No. 000123</span>
-      </div>
-      <div className="mt-1 flex justify-between items-end">
-        <span>PAY TO: ________________________</span>
-        <span className="border px-2 py-0.5">$ _______</span>
-      </div>
-      <div>________________________________ DOLLARS</div>
-      <div className="mt-1 flex justify-between text-[8px]">
-        <span>MEMO: ____________</span>
-        <span>Signature: ____________</span>
-      </div>
-      <div className="border-t pt-1.5 text-[8px] tracking-widest text-gray-500">
-        ⑆123456789⑆ 0001234567⑈ 001001⑉
-      </div>
-    </div>
-  );
-}
+const icons = { personal: Wallet, business: Building2, cashier: Landmark };
 
 export default function Templates() {
-  const [, setLocation] = useLocation();
+  const [, navigate] = useLocation();
+  const [bankSelection, setBankSelection] = useState<Partial<Record<CheckType, TemplateBank>>>({});
 
-  function handleSelectTemplate(templateId: string) {
-    // Route each template to its own dedicated builder page
-    switch (templateId) {
-      case "personal-standard":
-        setLocation("/builder/personal");
-        break;
-      case "business-3up":
-        setLocation("/builder/business");
-        break;
-      case "cashier":
-        setLocation("/builder/cashier");
-        break;
-      default:
-        // fallback – shouldn't happen but keeps TS happy
-        setLocation(`/builder?template=${templateId}`);
-    }
+  const [backgrounds, setBackgrounds] = useState<Partial<Record<CheckType, CheckBackground>>>({});
+
+  function selectBank(type: CheckType, bank: TemplateBank) {
+    setBankSelection(current => ({ ...current, [type]: bank }));
   }
-
-  return (
-    <div className="flex-1 p-6 max-w-4xl mx-auto w-full">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold" data-testid="text-templates-title">Check Templates</h1>
-        <p className="text-muted-foreground mt-1">Choose a template to start designing your checks</p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-        {CHECK_TEMPLATES.map((template) => {
-          const Icon = TEMPLATE_ICONS[template.id] ?? FileText;
-          return (
-            <Card
-              key={template.id}
-              className="hover:shadow-md transition-shadow flex flex-col"
-              data-testid={`card-template-${template.id}`}
-            >
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                      <Icon className="w-5 h-5 text-primary" />
-                    </div>
-                    <CardTitle className="text-base leading-tight">{template.name}</CardTitle>
+  return <div className="workspace-page">
+    <header className="workspace-page-header">
+      <h1 data-testid="text-templates-title">Check Templates</h1>
+      <p>Choose a design for your next check.</p>
+    </header>
+    <div className="space-y-6">
+      {(Object.entries(TEMPLATE_CATEGORIES) as [CheckType, (typeof TEMPLATE_CATEGORIES)[CheckType]][]).map(([type, category]) => {
+        const Icon = icons[type];
+        const bank = bankSelection[type] ?? DEFAULT_TEMPLATE_BANK;
+        const templates = templatesForBank(type, bank);
+        const background = backgrounds[type] ?? DEFAULT_BACKGROUND;
+        const generic = bank === DEFAULT_TEMPLATE_BANK;
+        return <section key={type} aria-labelledby={`template-category-${type}`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id={`template-category-${type}`} className="flex items-center gap-2 text-base font-semibold">
+              <Icon className="size-4 text-primary" />{category.label}
+            </h2>
+            <label className="flex items-center gap-2 text-sm">
+              Bank
+              <select className="h-9 rounded-md border border-input bg-card px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={category.label + " bank"} value={bank} onChange={e => selectBank(type, e.target.value as TemplateBank)}>
+                {Object.entries(TEMPLATE_BANKS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+          </div>
+          {generic && <label className="mb-3 flex items-center gap-2 text-sm">
+            Background
+            <select value={background} aria-label={category.label + " background"} className="h-9 rounded-md border border-input bg-card px-3 shadow-xs"
+              onChange={e => setBackgrounds(current => ({ ...current, [type]: e.target.value as CheckBackground }))}>
+              {Object.entries(CHECK_BACKGROUNDS).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
+            </select>
+          </label>}
+          {templates.length === 0 ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-card p-4">
+            <div>
+              <p className="text-sm font-semibold">{TEMPLATE_BANKS[bank]}</p>
+              <p className="mt-1 text-sm text-muted-foreground" role="status">No approved designs available for this bank yet.</p>
+            </div>
+            {bank !== DEFAULT_TEMPLATE_BANK && <Button variant="outline" size="sm" onClick={() => selectBank(type, DEFAULT_TEMPLATE_BANK)}>Browse generic designs</Button>}
+          </div> : <div className="template-grid">
+            {templates.map(template => {
+              const items = layoutItemsForTemplate(template);
+              return <Card key={template.id} className="template-card flex flex-col" data-testid={`card-template-${template.id}`}>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle>{template.name}</CardTitle>
+                    <Badge variant="secondary">{category.slots.length} per page</Badge>
                   </div>
-                  <Badge variant="secondary" className="text-xs shrink-0 ml-2">
-                    {LAYOUT_LABELS[template.layout]}
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4 flex-1">
-                <CardDescription className="text-xs">{template.description}</CardDescription>
-                <MiniPreview templateId={template.id} />
-                <Button
-                  className="w-full mt-auto"
-                  onClick={() => handleSelectTemplate(template.id)}
-                  data-testid={`button-use-template-${template.id}`}
-                >
-                  Use This Template
-                </Button>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+                  <CardDescription>{template.description}</CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-1 flex-col gap-3">
+                  <div className="overflow-hidden rounded-md border">
+                    {template.thumbnail ? <img src={template.thumbnail} alt={template.name + " thumbnail"} className="template-design-preview" style={{ aspectRatio: template.dimensions.width + " / " + template.dimensions.height }} /> : <svg className="template-design-preview" viewBox={`0 0 ${template.dimensions.width} ${template.dimensions.height}`} role="img" aria-label={template.name + " preview"}>
+                      <rect width={template.dimensions.width} height={template.dimensions.height} fill={generic ? CHECK_BACKGROUNDS[background].color : "#FFFFFF"} />
+                      {generic && background === "minimal" && <path d="M18 14H594" stroke="#BCC6D0" strokeWidth="1" />}
+                      {template.artwork && <image href={template.artwork} width={template.dimensions.width} height={template.dimensions.height - template.dimensions.micrBand} />}
+                      <LayoutArtwork items={items} layout={defaultCheckLayout(items)} accent={template.design?.accent} />
+                    </svg>}
+                  </div>
+                  <Button variant="outline" className="mt-auto w-full justify-between" onClick={() => navigate("/new-check?template=" + encodeURIComponent(template.id) + (generic ? "&background=" + background : template.artwork ? "&background=white" : ""))}
+                    data-testid={`button-use-template-${template.id}`}>Use template <ArrowRight /></Button>
+                </CardContent>
+              </Card>;
+            })}
+          </div>}
+        </section>;
+      })}
     </div>
-  );
+  </div>;
 }

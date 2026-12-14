@@ -1,3 +1,5 @@
+import type { OrderWorkflow } from "@/lib/orderWorkflow";
+import { resolveTemplate } from "@/lib/templateRegistry";
 import { usePrintOptions } from "@/hooks/usePrintOptions";
 import { PrintModeSelector } from "@/components/PrintModeSelector";
 import { useState, useEffect, useRef } from "react";
@@ -76,12 +78,13 @@ const businessCheckSchema = z.object({
 
 type BusinessCheckFormValues = z.infer<typeof businessCheckSchema>;
 
-export default function BusinessCheckBuilder() {
+export default function BusinessCheckBuilder({ workflow }: { workflow?: OrderWorkflow } = {}) {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const params = new URLSearchParams(search);
   const { toast } = useToast();
-  const printOptions = usePrintOptions();
+  const requestedBackground = workflow ? workflow.background : params.has("edit") ? undefined : params.get("background");
+  const printOptions = usePrintOptions(requestedBackground);
 
   // File upload refs
   const businessLogoInputRef = useRef<HTMLInputElement>(null);
@@ -95,8 +98,18 @@ export default function BusinessCheckBuilder() {
   const [customMicrFormat, setCustomMicrFormat] = useState<string | null>(null);
   const [amountWords, setAmountWords] = useState('');
 
-  const editId = params.get("edit");
+  const editId = workflow ? null : params.get("edit");
+  const savedId = editId ?? workflow?.savedId;
   const isEditing = !!editId;
+  const template = resolveTemplate(editId ? getSavedOrders().find(order => order.id === editId)?.checkData.templateId : workflow?.templateId ?? params.get("template"), "business");
+  const previousBackground = useRef(workflow?.background);
+  useEffect(() => {
+    if (!workflow?.background || previousBackground.current === workflow.background) return;
+    previousBackground.current = workflow.background;
+    printOptions.selectBackground(workflow.background);
+    printOptions.setPrintMode("background");
+  }, [workflow?.background]);
+  const goBack = workflow?.onBack ?? (() => setLocation("/templates"));
 
   const form = useForm<BusinessCheckFormValues>({
     resolver: zodResolver(businessCheckSchema),
@@ -163,7 +176,7 @@ export default function BusinessCheckBuilder() {
     setSignatureDataUrl(d.signatureDataUrl);
     setAmountWords(d.amountWords || "");
     printOptions.setPrintMode(d.printMode || 'blank');
-    printOptions.setBackgroundColor(d.backgroundColor || '#E8F4FD');
+    printOptions.restoreBackground(d.backgroundStyle, d.backgroundColor, d.backgroundImage);
     setCustomMicrFormat(d.customMicrFormat || null);
   }, [editId]);
 
@@ -191,20 +204,27 @@ export default function BusinessCheckBuilder() {
     reader.readAsDataURL(file);
   }
 
-  function onSubmit(values: BusinessCheckFormValues) {
+  function reportSaveFailure() {
+    toast({ title: "Could not save the order", description: "Check that local order storage is available and try again.", variant: "destructive" });
+    return false;
+  }
+
+  async function onSubmit(values: BusinessCheckFormValues) {
     const checkData: CheckData = {
       ...values,
-      id: isEditing && editId ? editId : crypto.randomUUID(),
-      createdAt: isEditing
-        ? (getSavedOrders().find(o => o.id === editId)?.checkData.createdAt || new Date().toISOString())
+      id: savedId ?? crypto.randomUUID(),
+      createdAt: savedId
+        ? (getSavedOrders().find(o => o.id === savedId)?.checkData.createdAt || new Date().toISOString())
         : new Date().toISOString(),
       checkType: "business",
-      templateId: "business-3up",
+      templateId: template.id,
       logoDataUrl: businessLogoDataUrl,
       signatureDataUrl: signatureDataUrl,
       bankLogoDataUrl: bankLogoDataUrl,
       printMode: printOptions.printMode,
       backgroundColor: printOptions.backgroundColor,
+      backgroundStyle: printOptions.backgroundStyle,
+      backgroundImage: printOptions.backgroundImage,
       customMicrFormat: customMicrFormat || undefined,
       payeeName: values.payeeName || undefined,
       payeeAddress: values.payeeAddress || undefined,
@@ -218,35 +238,40 @@ export default function BusinessCheckBuilder() {
       checksPerPage: values.checksPerPage,
     } as any;
 
-    if (isEditing && editId) {
-      updateOrder(editId, checkData);
+    if (savedId) {
+      if (!await updateOrder(savedId, checkData).catch(reportSaveFailure)) return;
       toast({ title: "Check updated!" });
     } else {
-      saveOrder(checkData, "draft");
+      if (!await saveOrder(checkData, "draft").catch(reportSaveFailure)) return;
       toast({ title: "Check saved!" });
     }
-    setLocation("/preview/latest");
+    if (workflow) {
+      const saved = getSavedOrders().find(order => order.id === checkData.id);
+      if (saved) workflow.onSaved(saved);
+    } else {
+      setLocation("/preview/" + checkData.id);
+    }
   }
 
   return (
-    <div className="flex-1 p-6 max-w-3xl mx-auto w-full">
+    <div className="workspace-page">
       {/* Header */}
       <div className="flex items-center gap-3 mb-6">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/templates")}>
+        <Button variant="ghost" size="icon" aria-label={workflow ? "Back to designs" : "Back to templates"} onClick={goBack}>
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <div>
           <h1 className="text-2xl font-bold">
             {isEditing ? "Edit Business Check" : "Business Check Builder"}
           </h1>
-          <p className="text-muted-foreground text-sm">
+          <p className="text-muted-foreground text-sm">{template.name} ·
             Fillable payee & amount fields, optional logos
           </p>
         </div>
       </div>
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={form.handleSubmit(onSubmit)} className="workspace-builder">
 
           {/* Account Holder (all optional) */}
           <Card>
@@ -533,13 +558,7 @@ export default function BusinessCheckBuilder() {
               <CardDescription>Choose how your check will be printed</CardDescription>
             </CardHeader>
             <CardContent>
-              <PrintModeSelector
-                printMode={printOptions.printMode}
-                setPrintMode={printOptions.setPrintMode}
-                backgroundColor={printOptions.backgroundColor}
-                setBackgroundColor={printOptions.setBackgroundColor}
-                backgroundColors={printOptions.backgroundColors}
-              />
+              <PrintModeSelector {...printOptions} />
             </CardContent>
           </Card>
 
@@ -555,7 +574,7 @@ export default function BusinessCheckBuilder() {
             <Button type="submit" size="lg" className="flex-1">
               <Eye className="w-4 h-4 mr-2" /> {isEditing ? "Save Changes" : "Save & Preview"}
             </Button>
-            <Button type="button" variant="outline" size="lg" onClick={() => setLocation("/templates")}>Cancel</Button>
+            <Button type="button" variant="outline" size="lg" onClick={goBack}>{workflow ? "Change design" : "Cancel"}</Button>
           </div>
         </form>
       </Form>

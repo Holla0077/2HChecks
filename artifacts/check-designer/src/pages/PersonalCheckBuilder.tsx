@@ -1,3 +1,5 @@
+import type { OrderWorkflow } from "@/lib/orderWorkflow";
+import { resolveTemplate } from "@/lib/templateRegistry";
 import { usePrintOptions } from "@/hooks/usePrintOptions";
 import { PrintModeSelector } from "@/components/PrintModeSelector";
 import { useState, useEffect, useRef } from "react";
@@ -42,19 +44,30 @@ const personalCheckSchema = z.object({
 
 type PersonalCheckFormValues = z.infer<typeof personalCheckSchema>;
 
-export default function PersonalCheckBuilder() {
+export default function PersonalCheckBuilder({ workflow }: { workflow?: OrderWorkflow } = {}) {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const params = new URLSearchParams(search);
   const { toast } = useToast();
-  const printOptions = usePrintOptions();
+  const requestedBackground = workflow ? workflow.background : params.has("edit") ? undefined : params.get("background");
+  const printOptions = usePrintOptions(requestedBackground);
   const bankLogoInputRef = useRef<HTMLInputElement>(null);
   const [bankLogoDataUrl, setBankLogoDataUrl] = useState<string | undefined>();
   const [routingValid, setRoutingValid] = useState<boolean | null>(null);
   const [customMicrFormat, setCustomMicrFormat] = useState<string | null>(null);
 
-  const editId = params.get("edit");
+  const editId = workflow ? null : params.get("edit");
+  const savedId = editId ?? workflow?.savedId;
   const isEditing = !!editId;
+  const template = resolveTemplate(editId ? getSavedOrders().find(order => order.id === editId)?.checkData.templateId : workflow?.templateId ?? params.get("template"), "personal");
+  const previousBackground = useRef(workflow?.background);
+  useEffect(() => {
+    if (!workflow?.background || previousBackground.current === workflow.background) return;
+    previousBackground.current = workflow.background;
+    printOptions.selectBackground(workflow.background);
+    printOptions.setPrintMode("background");
+  }, [workflow?.background]);
+  const goBack = workflow?.onBack ?? (() => setLocation("/templates"));
 
   const form = useForm<PersonalCheckFormValues>({
     resolver: zodResolver(personalCheckSchema),
@@ -108,7 +121,7 @@ export default function PersonalCheckBuilder() {
     
     setBankLogoDataUrl(data.bankLogoDataUrl);
     printOptions.setPrintMode(data.printMode || 'blank');
-    printOptions.setBackgroundColor(data.backgroundColor || '#E8F4FD');
+    printOptions.restoreBackground(data.backgroundStyle, data.backgroundColor, data.backgroundImage);
     setCustomMicrFormat(data.customMicrFormat || null);
     
   }, [editId]);
@@ -133,7 +146,12 @@ export default function PersonalCheckBuilder() {
     reader.readAsDataURL(file);
   }
 
-  function onSubmit(values: PersonalCheckFormValues) {
+  function reportSaveFailure() {
+    toast({ title: "Could not save the order", description: "Check that local order storage is available and try again.", variant: "destructive" });
+    return false;
+  }
+
+  async function onSubmit(values: PersonalCheckFormValues) {
     const checkData: CheckData = {
       // Use a base from createEmptyCheckData to get the `id` and other defaults,
       // but we'll override everything we need.
@@ -151,12 +169,14 @@ export default function PersonalCheckBuilder() {
       startingCheckNumber: values.startingCheckNumber,
       // Personal check fixed fields
       checkType: "personal",
-      templateId: "personal-standard",
+      templateId: template.id,
       memoDefault: undefined, // handwritten
       quantity: values.checksPerPage === "3-per-page" ? 3 : values.checksPerPage === "2-top-middle" ? 2 : 1,
       // Print options
       printMode: printOptions.printMode,
       backgroundColor: printOptions.backgroundColor,
+      backgroundStyle: printOptions.backgroundStyle,
+      backgroundImage: printOptions.backgroundImage,
       // MICR
       customMicrFormat: customMicrFormat || undefined,
       // Fillable fields are always empty for personal
@@ -169,41 +189,46 @@ export default function PersonalCheckBuilder() {
       bankLogoDataUrl: bankLogoDataUrl,
       checksPerPage: values.checksPerPage,
       // Preserve existing id/createdAt when editing
-      id: isEditing && editId ? editId : crypto.randomUUID(),
-      createdAt: isEditing
-        ? (getSavedOrders().find(o => o.id === editId)?.checkData.createdAt || new Date().toISOString())
+      id: savedId ?? crypto.randomUUID(),
+      createdAt: savedId
+        ? (getSavedOrders().find(o => o.id === savedId)?.checkData.createdAt || new Date().toISOString())
         : new Date().toISOString(),
     };
 
-    if (isEditing && editId) {
-      updateOrder(editId, checkData);
+    if (savedId) {
+      if (!await updateOrder(savedId, checkData).catch(reportSaveFailure)) return;
       toast({ title: "Check updated!", description: "Your changes have been saved." });
     } else {
-      saveOrder(checkData, "draft");
+      if (!await saveOrder(checkData, "draft").catch(reportSaveFailure)) return;
       toast({ title: "Check order saved!", description: "You can now preview and generate the PDF." });
     }
-    setLocation("/preview/latest");
+    if (workflow) {
+      const saved = getSavedOrders().find(order => order.id === checkData.id);
+      if (saved) workflow.onSaved(saved);
+    } else {
+      setLocation("/preview/" + checkData.id);
+    }
   }
 
   return (
-    <div className="flex-1 p-6 max-w-3xl mx-auto w-full">
+    <div className="workspace-page">
       {/* Header */}
       <div className="flex items-center gap-3 mb-6">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/templates")} data-testid="button-back">
+        <Button variant="ghost" size="icon" aria-label={workflow ? "Back to designs" : "Back to templates"} onClick={goBack} data-testid="button-back">
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <div>
           <h1 className="text-2xl font-bold" data-testid="text-builder-title">
             {isEditing ? "Edit Personal Check" : "Personal Check Builder"}
           </h1>
-          <p className="text-muted-foreground text-sm">
+          <p className="text-muted-foreground text-sm">{template.name} ·
             Designed for handwritten checks
           </p>
         </div>
       </div>
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={form.handleSubmit(onSubmit)} className="workspace-builder">
           {/* Account holder information */}
           <Card>
             <CardHeader className="pb-3">
@@ -512,13 +537,7 @@ export default function PersonalCheckBuilder() {
               <CardDescription>Choose how your check will be printed</CardDescription>
             </CardHeader>
             <CardContent>
-              <PrintModeSelector
-                printMode={printOptions.printMode}
-                setPrintMode={printOptions.setPrintMode}
-                backgroundColor={printOptions.backgroundColor}
-                setBackgroundColor={printOptions.setBackgroundColor}
-                backgroundColors={printOptions.backgroundColors}
-              />
+              <PrintModeSelector {...printOptions} />
             </CardContent>
           </Card>
 
@@ -539,8 +558,8 @@ export default function PersonalCheckBuilder() {
               <Eye className="w-4 h-4 mr-2" />
               {isEditing ? "Save Changes" : "Save & Preview"}
             </Button>
-            <Button type="button" variant="outline" size="lg" onClick={() => setLocation("/templates")} data-testid="button-cancel">
-              Cancel
+            <Button type="button" variant="outline" size="lg" onClick={goBack} data-testid="button-cancel">
+              {workflow ? "Change design" : "Cancel"}
             </Button>
           </div>
         </form>

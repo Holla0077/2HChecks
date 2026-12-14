@@ -3,23 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
-    <title>Check Designer & Printer</title>
+    <title>GANYA</title>
+    <meta name="application-name" content="GANYA" />
+    <meta name="description" content="GANYA check design and printing for Windows." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#0f2d61" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Check Designer" />
+    <meta name="apple-mobile-web-app-title" content="GANYA" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div role="status" style="display:grid;min-height:100vh;place-content:center;text-align:center;font:14px system-ui,sans-serif;color:#0f2d61">
+        <strong style="font-size:30px;letter-spacing:.08em">GANYA</strong>
+        <span style="margin-top:8px">Loading GANYA…</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      if ("serviceWorker" in navigator) {
+      if (["http:", "https:"].includes(location.protocol) && "serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker.register("/sw.js");
         });

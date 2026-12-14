@@ -49,7 +49,7 @@ export default function CheckBuilder() {
   const search = useSearch();
   const params = new URLSearchParams(search);
   const { toast } = useToast();
-  const printOptions = usePrintOptions();
+  const printOptions = usePrintOptions(params.has("edit") ? undefined : params.get("background"));
   const logoInputRef = useRef<HTMLInputElement>(null);
   const sigInputRef = useRef<HTMLInputElement>(null);
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>();
@@ -115,7 +115,7 @@ export default function CheckBuilder() {
     
     // Restore print options
     printOptions.setPrintMode(data.printMode || 'blank');
-    printOptions.setBackgroundColor(data.backgroundColor || '#E8F4FD');
+    printOptions.restoreBackground(data.backgroundStyle, data.backgroundColor, data.backgroundImage);
     
     // Restore custom MICR
     setCustomMicrFormat(data.customMicrFormat || null);
@@ -161,7 +161,12 @@ export default function CheckBuilder() {
     reader.readAsDataURL(file);
   }
 
-  function onSubmit(values: CheckFormValues) {
+  function reportSaveFailure() {
+    toast({ title: "Could not save the order", description: "Check that local order storage is available and try again.", variant: "destructive" });
+    return false;
+  }
+
+  async function onSubmit(values: CheckFormValues) {
     const checkData: CheckData = {
       ...values,
       id: isEditing && editId ? editId : crypto.randomUUID(),
@@ -172,6 +177,8 @@ export default function CheckBuilder() {
       memoDefault: values.memoDefault ?? "",
       printMode: printOptions.printMode,
       backgroundColor: printOptions.backgroundColor,
+      backgroundStyle: printOptions.backgroundStyle,
+      backgroundImage: printOptions.backgroundImage,
       customMicrFormat: customMicrFormat || undefined,
       payeeName: values.checkType === 'personal' ? undefined : payeeName,
       amountNumeric: values.checkType === 'personal' ? undefined : amountNumeric,
@@ -181,10 +188,10 @@ export default function CheckBuilder() {
     };
 
     if (isEditing && editId) {
-      updateOrder(editId, checkData);
+      if (!await updateOrder(editId, checkData).catch(reportSaveFailure)) return;
       toast({ title: "Check updated!", description: "Your changes have been saved." });
     } else {
-      saveOrder(checkData, "draft");
+      if (!await saveOrder(checkData, "draft").catch(reportSaveFailure)) return;
       toast({ title: "Check order saved!", description: "You can now preview and generate the PDF." });
     }
     setLocation("/preview/latest");
@@ -193,7 +200,7 @@ export default function CheckBuilder() {
   const selectedTemplate = CHECK_TEMPLATES.find((t) => t.id === form.watch("templateId"));
 
   return (
-    <div className="flex-1 p-6 max-w-3xl mx-auto w-full">
+    <div className="workspace-page">
       {/* Header */}
       <div className="flex items-center gap-3 mb-6">
         <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back">
@@ -236,7 +243,7 @@ export default function CheckBuilder() {
       </Card>
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={form.handleSubmit(onSubmit)} className="workspace-builder">
           {/* Account holder information */}
           <Card>
             <CardHeader className="pb-3">
@@ -597,13 +604,7 @@ export default function CheckBuilder() {
               <CardDescription>Choose how your check will be printed</CardDescription>
             </CardHeader>
             <CardContent>
-              <PrintModeSelector
-                printMode={printOptions.printMode}
-                setPrintMode={printOptions.setPrintMode}
-                backgroundColor={printOptions.backgroundColor}
-                setBackgroundColor={printOptions.setBackgroundColor}
-                backgroundColors={printOptions.backgroundColors}
-              />
+              <PrintModeSelector {...printOptions} />
             </CardContent>
           </Card>
 
