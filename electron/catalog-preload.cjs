@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
-contextBridge.exposeInMainWorld("ganyaCatalog", {
+const ownerEdition = process.argv.includes("--ganya-owner-edition");
+if (ownerEdition) contextBridge.exposeInMainWorld("ganyaCatalog", {
   read: () => ipcRenderer.invoke("catalog:read"),
   isLocked: () => ipcRenderer.invoke("catalog:locked"),
   unlock: () => ipcRenderer.invoke("catalog:unlock"),
@@ -22,4 +23,12 @@ contextBridge.exposeInMainWorld("ganyaOrders", {
 
 contextBridge.exposeInMainWorld("ganyaUpdates", {
   check: () => ipcRenderer.invoke("updates:check"),
+});
+
+contextBridge.exposeInMainWorld("cheqbukAccount", {
+  status: () => ipcRenderer.invoke("account:status"),
+  signOut: () => ipcRenderer.invoke("account:sign-out"),
+  activate: token => ipcRenderer.invoke("account:activate", token),
+  importLicense: () => ipcRenderer.invoke("account:import-license"),
+  submitTicket: ticket => ipcRenderer.invoke("support:submit", ticket),
 });

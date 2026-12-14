@@ -22,12 +22,13 @@ function asset(value) {
 function metadata(input) {
   if (!input || typeof input.name !== "string" || !input.name.trim() || input.name.trim().length > 80) throw new Error("Enter a template name of up to 80 characters.");
   if (typeof input.description !== "string" || input.description.length > 300) throw new Error("Use a description of up to 300 characters.");
-  if (!categories.has(input.checkType) || !banks.has(input.bank)) throw new Error("Choose a valid check category and bank.");
+  const bank = input.checkType === "business" ? "other" : input.bank;
+  if (!categories.has(input.checkType) || !banks.has(bank)) throw new Error("Choose a valid check category and bank.");
   const version = input.version ?? 1;
   const authorization = input.authorization ?? "authorized";
   if (!Number.isSafeInteger(version) || version < 1) throw new Error("Enter a positive whole number for the template version.");
   if (authorization !== "pending" && authorization !== "authorized") throw new Error("Choose a valid authorization status.");
-  return { version, authorization, name: input.name.trim(), description: input.description.trim(), checkType: input.checkType, bank: input.bank,
+  return { version, authorization, name: input.name.trim(), description: input.description.trim(), checkType: input.checkType, bank,
     basisId: typeof input.basisId === "string" && /^[a-z0-9-]{1,80}$/.test(input.basisId) ? input.basisId : undefined, artwork: asset(input.artwork), thumbnail: asset(input.thumbnail), enabled: input.enabled === true };
 }
 
@@ -99,12 +100,13 @@ async function matchesOwnerKey(file, publicKeyFile) {
   } catch { return false; }
 }
 
-function installCatalogIpc({ app, ipcMain, dialog, publicKeyFile, audit = async () => {} }) {
+function installCatalogIpc({ app, ipcMain, dialog, publicKeyFile, audit = async () => {}, isLicensed = () => true, authorize }) {
   const catalog = createCatalog(path.join(app.getPath("userData"), "template-library.json"));
   const unlocked = new WeakSet();
   const watching = new WeakSet();
 
   function sender(event) {
+    if (!isLicensed()) throw new Error("An active CHEQBUK license is required.");
     const frame = event.senderFrame;
     if (!frame || frame.parent || !frame.url.startsWith("checks://app/")) throw new Error("Template access denied.");
     return event.sender;
@@ -114,13 +116,14 @@ function installCatalogIpc({ app, ipcMain, dialog, publicKeyFile, audit = async 
     if (!unlocked.has(client)) throw new Error("Unlock Template Manager first.");
     return client;
   }
-  ipcMain.handle("catalog:read", event => {
+  const handle = (channel, callback) => ipcMain.handle(channel, authorize ? async (event, ...args) => { await authorize(); return callback(event, ...args); } : callback);
+  handle("catalog:read", event => {
     sender(event);
     return catalog.all();
   });
-  ipcMain.handle("catalog:unlock", async event => {
+  handle("catalog:unlock", async event => {
     const client = sender(event);
-    const selected = await dialog.showOpenDialog({ title: "Select your GANYA owner key", properties: ["openFile"],
+    const selected = await dialog.showOpenDialog({ title: "Select your CHEQBUK owner key", properties: ["openFile"],
       filters: [{ name: "Owner key", extensions: ["pem"] }] });
     if (selected.canceled) return false;
     if (!await matchesOwnerKey(selected.filePaths[0], publicKeyFile)) throw new Error("This file is not the owner key for this installation.");
@@ -134,9 +137,9 @@ function installCatalogIpc({ app, ipcMain, dialog, publicKeyFile, audit = async 
     }
     return true;
   });
-  ipcMain.handle("catalog:locked", event => !unlocked.has(sender(event)));
-  ipcMain.handle("catalog:lock", event => { unlocked.delete(sender(event)); });
-  ipcMain.handle("catalog:admin-list", event => { admin(event); return catalog.active(); });
+  handle("catalog:locked", event => !unlocked.has(sender(event)));
+  handle("catalog:lock", event => { unlocked.delete(sender(event)); });
+  handle("catalog:admin-list", event => { admin(event); return catalog.active(); });
   function recordChange(event, action, id, work) {
     admin(event);
     return appendChange(action, id, work);
@@ -150,9 +153,9 @@ function installCatalogIpc({ app, ipcMain, dialog, publicKeyFile, audit = async 
     await audit(action, "completed", result?.id ?? id, reference);
     return result;
   }
-  ipcMain.handle("catalog:save", (event, id, input) => recordChange(event, id ? "template.update" : "template.create", id, () => catalog.save(id, input)));
-  ipcMain.handle("catalog:builtin-status", (event, id, enabled) => recordChange(event, enabled ? "template.enable" : "template.disable", id, () => catalog.setBuiltInEnabled(id, enabled)));
-  ipcMain.handle("catalog:delete", (event, id) => recordChange(event, "template.delete", id, () => catalog.remove(id)));
+  handle("catalog:save", (event, id, input) => recordChange(event, id ? "template.update" : "template.create", id, () => catalog.save(id, input)));
+  handle("catalog:builtin-status", (event, id, enabled) => recordChange(event, enabled ? "template.enable" : "template.disable", id, () => catalog.setBuiltInEnabled(id, enabled)));
+  handle("catalog:delete", (event, id) => recordChange(event, "template.delete", id, () => catalog.remove(id)));
 }
 
 module.exports = { createCatalog, installCatalogIpc, matchesOwnerKey };

@@ -39,7 +39,7 @@ export default function TemplateManager() {
   const service = applicationServices().catalog;
   return <div className="workspace-page">
     <header className="workspace-page-header"><h1>Template Manager</h1><p>Maintain authorized check designs and library metadata.</p></header>
-    {service ? <Manager service={service} /> : <Card><CardContent className="pt-4">Template Manager is available in the GANYA Windows desktop app.</CardContent></Card>}
+    {service ? <Manager service={service} /> : <Card><CardContent className="pt-4">Template Manager is available in the CHEQBUK Windows desktop app.</CardContent></Card>}
   </div>;
 }
 
@@ -82,14 +82,14 @@ function Manager({ service }: { service: CatalogService }) {
   }
   const builtIns = BUILTIN_TEMPLATES.map(template => ({ ...template, basisId: template.id, bank: template.bank ?? "other" as const, enabled: builtInEnabled(template.id), builtIn: true as const }));
   const library = [...rows.map(row => ({ ...row, builtIn: false as const })), ...builtIns].filter(row =>
-    (!filter.category || row.checkType === filter.category) && (!filter.bank || row.bank === filter.bank) &&
+    (!filter.category || row.checkType === filter.category) && (!filter.bank || (row.checkType !== "business" && row.bank === filter.bank)) &&
     (!filter.status || row.enabled === (filter.status === "enabled")) &&
     [row.name, row.description, TEMPLATE_BANKS[row.bank]].some(value => value.toLowerCase().includes(filter.query.trim().toLowerCase())));
 
   if (locked) return <Card>
     <CardHeader><CardTitle>Owner access required</CardTitle></CardHeader>
     <CardContent className="space-y-3">
-      <p className="text-sm text-muted-foreground">Select your GANYA owner key to unlock catalog changes for this session.</p>
+      <p className="text-sm text-muted-foreground">Select your CHEQBUK owner key to unlock catalog changes for this session.</p>
       <Button disabled={busy} onClick={() => void perform(async () => { if (await service.unlock()) { await refresh(); setLocked(false); } })}><KeyRound /> Unlock manager</Button>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </CardContent>
@@ -122,9 +122,9 @@ function Manager({ service }: { service: CatalogService }) {
           <label className="space-y-1 text-sm">Check category<select className={selectClass} value={draft.checkType} onChange={e => setDraft({ ...draft, checkType: e.target.value as CheckType })}>
             {Object.entries(TEMPLATE_CATEGORIES).map(([id, category]) => <option key={id} value={id}>{category.label}</option>)}
           </select></label>
-          <label className="space-y-1 text-sm">Bank<select className={selectClass} value={draft.bank} onChange={e => setDraft({ ...draft, bank: e.target.value as TemplateBank })}>
+          {draft.checkType !== "business" && <label className="space-y-1 text-sm">Bank<select className={selectClass} value={draft.bank} onChange={e => setDraft({ ...draft, bank: e.target.value as TemplateBank })}>
             {Object.entries(TEMPLATE_BANKS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select></label>
+          </select></label>}
           <p className="text-sm text-muted-foreground">Upload approved design artwork and thumbnails. Keep customer signatures in their individual orders.</p>
           {(["artwork", "thumbnail"] as const).map(key => <div key={key} className="space-y-2">
             <label className="block text-sm">{key === "artwork" ? "Authorized design artwork" : "Thumbnail"}
@@ -182,7 +182,7 @@ function Manager({ service }: { service: CatalogService }) {
           {library.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
             <div className="min-w-0">
               <p className="text-sm font-semibold break-words">{row.name}</p>
-              <p className="text-xs text-muted-foreground">{TEMPLATE_CATEGORIES[row.checkType].label} · {TEMPLATE_BANKS[row.bank]} · {(row.builtIn ? "Built-in · " : "") + (row.enabled ? "Enabled" : "Disabled")} · v{row.version ?? 1} · {row.authorization === "pending" ? "Pending approval" : "Authorized"}</p>
+              <p className="text-xs text-muted-foreground">{TEMPLATE_CATEGORIES[row.checkType].label} · {row.checkType !== "business" && <> {TEMPLATE_BANKS[row.bank]} · </>}{(row.builtIn ? "Built-in · " : "") + (row.enabled ? "Enabled" : "Disabled")} · v{row.version ?? 1} · {row.authorization === "pending" ? "Pending approval" : "Authorized"}</p>
             </div>
             <div className="flex flex-wrap gap-1">
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSpecimen({ ...row, artwork: row.artwork ?? undefined, thumbnail: row.thumbnail ?? undefined })}>Preview</Button>

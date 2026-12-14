@@ -29,7 +29,7 @@ export default function Templates() {
     <div className="space-y-6">
       {(Object.entries(TEMPLATE_CATEGORIES) as [CheckType, (typeof TEMPLATE_CATEGORIES)[CheckType]][]).map(([type, category]) => {
         const Icon = icons[type];
-        const bank = bankSelection[type] ?? DEFAULT_TEMPLATE_BANK;
+        const bank = type === "business" ? DEFAULT_TEMPLATE_BANK : bankSelection[type] ?? DEFAULT_TEMPLATE_BANK;
         const templates = templatesForBank(type, bank);
         const background = backgrounds[type] ?? DEFAULT_BACKGROUND;
         const generic = bank === DEFAULT_TEMPLATE_BANK;
@@ -38,13 +38,13 @@ export default function Templates() {
             <h2 id={`template-category-${type}`} className="flex items-center gap-2 text-base font-semibold">
               <Icon className="size-4 text-primary" />{category.label}
             </h2>
-            <label className="flex items-center gap-2 text-sm">
+            {type !== "business" && <label className="flex items-center gap-2 text-sm">
               Bank
               <select className="h-9 rounded-md border border-input bg-card px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={category.label + " bank"} value={bank} onChange={e => selectBank(type, e.target.value as TemplateBank)}>
                 {Object.entries(TEMPLATE_BANKS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
               </select>
-            </label>
+            </label>}
           </div>
           {generic && <label className="mb-3 flex items-center gap-2 text-sm">
             Background
@@ -55,8 +55,8 @@ export default function Templates() {
           </label>}
           {templates.length === 0 ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-card p-4">
             <div>
-              <p className="text-sm font-semibold">{TEMPLATE_BANKS[bank]}</p>
-              <p className="mt-1 text-sm text-muted-foreground" role="status">No approved designs available for this bank yet.</p>
+              <p className="text-sm font-semibold">{type === "business" ? "Business designs" : TEMPLATE_BANKS[bank]}</p>
+              <p className="mt-1 text-sm text-muted-foreground" role="status">{type === "business" ? "No business designs are available yet." : "No approved designs available for this bank yet."}</p>
             </div>
             {bank !== DEFAULT_TEMPLATE_BANK && <Button variant="outline" size="sm" onClick={() => selectBank(type, DEFAULT_TEMPLATE_BANK)}>Browse generic designs</Button>}
           </div> : <div className="template-grid">

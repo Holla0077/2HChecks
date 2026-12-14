@@ -10,7 +10,8 @@
     "desktop:build": "node electron/build.mjs",
     "desktop:start": "node electron/build.mjs && electron dist/desktop-app",
     "desktop:pack": "node electron/build.mjs && electron-builder --config electron-builder.cjs --win --x64 --dir",
-    "desktop:dist": "node electron/build.mjs && node electron/dist-installers.mjs"
+    "desktop:dist": "node electron/build.mjs && node electron/dist-installers.mjs",
+    "desktop:dist:owner": "node electron/build.mjs --owner && node electron/dist-installers.mjs --owner"
   },
   "private": true,
   "devDependencies": {

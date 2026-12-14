@@ -16,27 +16,27 @@ function getUpdate(release, installedVersion, arch) {
   if (!(difference > 0)) return;
 
   const version = latest.join(".");
-  const name = "GANYA-Setup-" + version + "-" + arch + ".exe";
+  const name = "CHEQBUK-Setup-" + version + "-" + arch + ".exe";
   const url = RELEASES + "/download/" + release.tag_name + "/" + name;
   const asset = release.assets?.find(candidate => candidate.name === name
     && candidate.state === "uploaded" && candidate.browser_download_url === url);
   return { version, url: asset ? url : undefined };
 }
 
-function createUpdateCheck({ app, dialog, net }) {
+function createUpdateCheck({ app, dialog, net, ownerEdition = false }) {
   let checking = false;
   return async function checkForUpdates(window) {
     if (!window || window.isDestroyed() || checking) return;
     checking = true;
     try {
       const response = await net.fetch(API, {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": "GANYA" },
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "CHEQBUK" },
         signal: AbortSignal.timeout(10000),
         redirect: "error",
       });
       if (window.isDestroyed()) return;
       if (response.status === 404) {
-        await dialog.showMessageBox(window, { message: "No public GANYA release is available on GitHub yet." });
+        await dialog.showMessageBox(window, { message: "No public CHEQBUK release is available on GitHub yet." });
         return;
       }
       if (!response.ok) throw new Error("GitHub request failed");
@@ -44,23 +44,30 @@ function createUpdateCheck({ app, dialog, net }) {
       const arch = process.arch;
       const update = getUpdate(await response.json(), app.getVersion(), arch);
       if (!update) {
-        await dialog.showMessageBox(window, { message: "No newer GANYA release is available." });
+        await dialog.showMessageBox(window, { message: "No newer CHEQBUK release is available." });
+        return;
+      }
+      if (ownerEdition) {
+        await dialog.showMessageBox(window, {
+          message: "CHEQBUK " + update.version + " is available for customers.",
+          detail: "Use the private CHEQBUK Owner installer to update this edition.",
+        });
         return;
       }
       if (!update.url) {
-        await dialog.showMessageBox(window, { message: "GANYA " + update.version + " is available, but its " + arch + " installer is missing." });
+        await dialog.showMessageBox(window, { message: "CHEQBUK " + update.version + " is available, but its " + arch + " installer is missing." });
         return;
       }
       const choice = await dialog.showMessageBox(window, {
         type: "info",
-        message: "GANYA " + update.version + " is available.",
-        detail: "Save the Windows " + arch + " installer directly from GANYA. Run it when you’re ready to update.",
+        message: "CHEQBUK " + update.version + " is available.",
+        detail: "Save the Windows " + arch + " installer directly from CHEQBUK. Run it when you’re ready to update.",
         buttons: ["Download installer", "Later"], defaultId: 0, cancelId: 1, noLink: true,
       });
       if (choice.response === 0 && !window.isDestroyed()) window.webContents.downloadURL(update.url);
     } catch {
       if (!window.isDestroyed()) await dialog.showMessageBox(window, {
-        type: "warning", message: "GANYA could not check GitHub for updates.",
+        type: "warning", message: "CHEQBUK could not check GitHub for updates.",
         detail: "Try again in a moment.",
       });
     } finally {

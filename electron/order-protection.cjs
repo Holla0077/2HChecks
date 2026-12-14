@@ -86,14 +86,16 @@ function createAudit(file) {
   };
 }
 
-function installOrderIpc({ app, ipcMain, dialog, BrowserWindow, safeStorage, license, audit }) {
+function installOrderIpc({ app, ipcMain, dialog, BrowserWindow, safeStorage, license, getLicense = () => license, authorize, audit }) {
   const store = createOrderStore(path.join(app.getPath("userData"), "orders.encrypted"), safeStorage);
   const active = new WeakSet();
-  function client(event) {
+  async function client(event) {
     const frame = event.senderFrame;
-    if (!frame || frame.parent || !frame.url.startsWith("checks://app/") || Date.now() >= license.expiresAt) {
-      throw new Error("An active GANYA license is required.");
+    if (!frame || frame.parent || !frame.url.startsWith("checks://app/") ) {
+      throw new Error("An active CHEQBUK license is required.");
     }
+    if (authorize) await authorize();
+    else if (Date.now() >= (getLicense()?.expiresAt ?? 0)) throw new Error('An active CHEQBUK license is required.');
     return event.sender;
   }
   async function confirm(contents, title, text, button) {
@@ -102,24 +104,26 @@ function installOrderIpc({ app, ipcMain, dialog, BrowserWindow, safeStorage, lic
     const answer = await dialog.showMessageBox(parent, {
       type: "question", title, message: text, buttons: ["Cancel", button], defaultId: 0, cancelId: 0, noLink: true,
     });
-    return answer.response === 1 && !contents.isDestroyed() && Date.now() < license.expiresAt;
+    if (answer.response !== 1 || contents.isDestroyed()) return false;
+    if (authorize) { await authorize(); return true; }
+    return Date.now() < (getLicense()?.expiresAt ?? 0);
   }
   async function run(event, work) {
-    const contents = client(event);
+    const contents = await client(event);
     if (active.has(contents)) return { allowed: false };
     active.add(contents);
     try { return await work(contents); }
     finally { active.delete(contents); }
   }
-  ipcMain.handle("orders:read", event => { client(event); return store.read(); });
-  ipcMain.handle("orders:migrate", (event, rows) => { client(event); return store.migrate(rows); });
+  ipcMain.handle("orders:read", async event => { await client(event); return store.read(); });
+  ipcMain.handle("orders:migrate", async (event, rows) => { await client(event); return store.migrate(rows); });
   ipcMain.handle("orders:save", (event, row) => run(event, async contents => {
     if (!validOrder(row)) throw new Error("Invalid order.");
     if (!await confirm(contents, "Authorize order", "Confirm that you have the account holder’s permission to process this order.", "Authorize order")) return { allowed: false };
     return { allowed: true, orders: await store.save(row) };
   }));
-  ipcMain.handle("orders:remove", (event, id) => {
-    client(event);
+  ipcMain.handle("orders:remove", async (event, id) => {
+    await client(event);
     if (!validId(id)) throw new Error("Invalid order.");
     return store.remove(id);
   });
@@ -129,8 +133,8 @@ function installOrderIpc({ app, ipcMain, dialog, BrowserWindow, safeStorage, lic
   }));
   ipcMain.handle("orders:backup", event => run(event, async contents => {
     const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(contents), {
-      title: "Save encrypted order backup", defaultPath: "GANYA-orders.ganya-backup",
-      filters: [{ name: "GANYA encrypted backup", extensions: ["ganya-backup"] }],
+      title: "Save encrypted order backup", defaultPath: "CHEQBUK-orders.ganya-backup",
+      filters: [{ name: "CHEQBUK encrypted backup", extensions: ["ganya-backup"] }],
     });
     if (result.canceled || !result.filePath) return { allowed: false };
     await store.backup(result.filePath);

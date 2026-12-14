@@ -3,9 +3,11 @@ import { Switch, Route, Router as WouterRouter, Link, useLocation } from "wouter
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { LayoutDashboard, FileText, Settings, Ruler, Library, Plus, Menu, MonitorDown, RefreshCw } from "lucide-react";
+import { House, FileText, Settings, Ruler, Library, Layers, MonitorDown } from "lucide-react";
 import { useState, useEffect } from "react";
-import { useToast } from "@/hooks/use-toast";
+import { WorkspaceHeader } from "@/components/WorkspaceHeader";
+import Support from "@/pages/Support";
+import type { AccountStatus } from "@/platform/contracts";
 import { Button } from "@/components/ui/button";
 import TemplateManager from "@/pages/TemplateManager";
 import LayoutStudio from "@/pages/LayoutStudio";
@@ -57,36 +59,18 @@ function Sidebar({ open, onClose, onInstall, canInstall, installed }: {
 }) {
   const [location] = useLocation();
 
-  const [checking, setChecking] = useState(false);
-  const { toast } = useToast();
-  const checkForUpdates = applicationServices().checkForUpdates;
-
-  async function checkUpdates() {
-    if (!checkForUpdates || checking) return;
-    setChecking(true);
-    try { await checkForUpdates(); }
-    catch { toast({ title: "Update check unavailable", variant: "destructive" }); }
-    finally { setChecking(false); }
-  }
-
   const navItems = [
-    { path: "/", label: "Dashboard", icon: LayoutDashboard, active: location === "/" },
+    { path: "/", label: "Dashboard", icon: House, active: location === "/" },
     { path: "/templates", label: "Templates", icon: FileText, active: /^\/(templates|builder)(\/|$)/.test(location) },
     { path: "/layout", label: "Layout Studio", icon: Ruler, active: location === "/layout" },
     ...(applicationServices().catalog ? [{ path: "/template-manager", label: "Template Manager", icon: Library, active: location === "/template-manager" }] : []),
+    { path: "/orders", label: "Orders", icon: Layers, active: location === "/orders" || location.startsWith("/preview/") },
     { path: "/settings", label: "Settings", icon: Settings, active: location === "/settings" },
   ];
 
   return <>
     {open && <button className="fixed inset-0 z-30 bg-slate-950/45 md:hidden" aria-label="Close navigation" onClick={onClose} />}
     <aside className={`workspace-sidebar ${open ? "is-open" : ""}`}>
-      <Link href="/" className="workspace-brand" aria-label="GANYA dashboard" onClick={onClose}>
-        <span className="workspace-mark">G</span>
-        <span className="sidebar-text workspace-wordmark">GANYA</span>
-      </Link>
-      <Link href="/new-check" onClick={onClose} className="workspace-create" title="New check" aria-label="New check" data-testid="nav-new-check">
-        <Plus className="size-4 shrink-0" /><span className="sidebar-text">New check</span>
-      </Link>
       <nav className="workspace-nav" aria-label="Workspace">
         {navItems.map(({ path, label, icon: Icon, active }) => <Link key={path} href={path}
           className="workspace-link" title={label} aria-label={label} aria-current={active ? "page" : undefined}
@@ -100,25 +84,35 @@ function Sidebar({ open, onClose, onInstall, canInstall, installed }: {
           <MonitorDown className="size-4 shrink-0" /><span className="sidebar-text">Install desktop app</span>
         </Button>}
         {installed && <span className="sidebar-text">App installed</span>}
-        {checkForUpdates && <Button variant="outline" size="sm" onClick={checkUpdates} disabled={checking}
-          title="Check for updates" aria-label="Check for updates" data-testid="button-check-updates">
-          <RefreshCw className="size-4 shrink-0" /><span className="sidebar-text">{checking ? "Checking…" : "Check for updates"}</span>
-        </Button>}
       </div>
     </aside>
   </>;
 }
 
-function AppShell() {
+function AppShell({ initialAccount }: { initialAccount?: AccountStatus }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [location] = useLocation();
-  const section = location === "/new-check" ? "New check" : location.startsWith("/builder") ? "Check builder" : location.startsWith("/preview") ? "Print preview"
-    : location === "/templates" ? "Templates" : location === "/layout" ? "Layout Studio"
-    : location === "/template-manager" ? "Template Manager" : location === "/settings" ? "Settings" : "Dashboard";
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [account, setAccount] = useState(initialAccount);
+  const canProcess = !account || account.active;
+  useEffect(() => {
+    const service = applicationServices().account;
+    if (!service) return;
+    const timer = window.setInterval(() => { void service.status().then(status => {
+      setAccount(previous => {
+        if (status.active && previous && !previous.active) window.location.reload();
+        return status;
+      });
+    }).catch(() => {}); }, 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const activate = () => setProfileOpen(true);
   const { canInstall, install, installed } = useInstallPrompt();
 
   return (
-    <div className="workspace-shell">
+    <div className="cheq-app">
+      <WorkspaceHeader account={account} profileOpen={profileOpen} onProfileOpen={setProfileOpen} navOpen={sidebarOpen} onOpenNavigation={() => setSidebarOpen(true)} />
+      <div className="workspace-shell">
       <Sidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -128,26 +122,10 @@ function AppShell() {
       />
 
       <div className="workspace-body">
-        <header className="workspace-topbar">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="md:hidden"
-            aria-label="Open navigation"
-            aria-expanded={sidebarOpen}
-            onClick={() => setSidebarOpen(true)}
-            data-testid="button-mobile-menu"
-          >
-            <Menu className="w-5 h-5" />
-          </Button>
-          <span className="font-semibold md:hidden">GANYA</span>
-          <span className="hidden md:inline text-muted-foreground">Workspace</span>
-          <span aria-hidden="true" className="text-muted-foreground">/</span>
-          <span className="font-semibold">{section}</span>
-        </header>
-
         <main className="workspace-content">
-          <Switch>
+          {!canProcess && /^\/(new-check|builder|preview|orders|settings|template-manager)(\/|$)/.test(location) ? (
+            <div className="workspace-page"><header className="workspace-page-header"><h1>Sign in to CHEQBUK</h1><p>Use your license to access orders, printing, and account storage.</p></header><Button onClick={activate}>Enter license ID</Button></div>
+          ) : <Switch>
             {/* Specific builder routes MUST come before the generic /builder */}
             <Route path="/builder/personal"><PersonalCheckBuilder /></Route>
             {/* Placeholders for future builders */}
@@ -157,29 +135,32 @@ function AppShell() {
             {/* Generic builder (for old links or fallback) */}
             <Route path="/builder" component={CheckBuilder} />
 
-            <Route path="/" component={Dashboard} />
+            <Route path="/"><Dashboard canProcess={canProcess} /></Route>
+            <Route path="/orders"><Dashboard ordersOnly /></Route>
+            <Route path="/support" component={Support} />
             <Route path="/new-check" component={NewCheck} />
             <Route path="/templates" component={Templates} />
             <Route path="/preview/:id" component={PrintPreview} />
             <Route path="/layout" component={LayoutStudio} />
-            <Route path="/template-manager" component={TemplateManager} />
+            <Route path="/template-manager">{applicationServices().catalog ? <TemplateManager /> : <NotFound />}</Route>
             <Route path="/settings" component={SettingsPage} />
 
             {/* 404 catch-all MUST be last */}
             <Route component={NotFound} />
-          </Switch>
+          </Switch>}
         </main>
+      </div>
       </div>
     </div>
   );
 }
 
-function App() {
+function App({ initialAccount }: { initialAccount?: AccountStatus }) {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <AppShell />
+          <AppShell initialAccount={initialAccount} />
         </WouterRouter>
         <Toaster />
       </TooltipProvider>

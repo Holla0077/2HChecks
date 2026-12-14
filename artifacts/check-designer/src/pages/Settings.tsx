@@ -137,7 +137,7 @@ export default function Settings() {
             <CardTitle className="text-base">About</CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground space-y-1">
-            <p>GANYA</p>
+            <img className="brand-lockup brand-lockup-color mb-2" src={import.meta.env.BASE_URL + "brand/cheqbuk-brand-suite.png"} alt="CHEQBUK Check Design and Printing Software" />
             <p>Offline-capable application for designing and printing bank-compliant checks.</p>
             <p className="mt-2">All data stored locally — no server required.</p>
           </CardContent>

@@ -40,7 +40,8 @@ export default function NewCheck() {
   const [design, setDesign] = useState(initial.forms[initial.type]?.templateId ?? "");
   const [forms, setForms] = useState(initial.forms);
   const [preview, setPreview] = useState<SavedOrder>();
-  const designs = templatesForBank(type, bank);
+  const usesBankTemplates = type !== "business";
+  const designs = templatesForBank(type, usesBankTemplates ? bank : DEFAULT_TEMPLATE_BANK);
   const currentTemplate = designs.find(item => item.id === design);
 
   useEffect(() => { window.scrollTo(0, 0); }, [step]);
@@ -49,7 +50,7 @@ export default function NewCheck() {
     setType(next);
     const choice = forms[next];
     const previous = availableTemplates().find(item => item.id === choice?.templateId);
-    setBank(previous?.bank ?? DEFAULT_TEMPLATE_BANK);
+    setBank(next === "business" ? DEFAULT_TEMPLATE_BANK : previous?.bank ?? DEFAULT_TEMPLATE_BANK);
     setBackground(choice?.background ?? DEFAULT_BACKGROUND);
     setDesign(previous?.id ?? "");
   }
@@ -67,16 +68,16 @@ export default function NewCheck() {
   return <>
     <div className="workspace-page !pb-0">
       <nav aria-label="New check progress" className="mb-4 flex flex-wrap gap-1.5 text-xs">
-        {steps.map((label, index) => <span key={label} aria-current={step === index ? "step" : undefined}
+        {steps.map((label, index) => ({ label, index })).filter(({ index }) => usesBankTemplates || index !== 1).map(({ label, index }) => <span key={label} aria-current={step === index ? "step" : undefined}
           className={`rounded-md border px-2.5 py-1.5 ${step === index ? "border-primary/25 bg-primary/10 font-semibold text-primary" : "bg-card text-muted-foreground"}`}>
-          {index + 1}. {label}
+          {index + 1 - (!usesBankTemplates && index > 1 ? 1 : 0)}. {label}
         </span>)}
       </nav>
 
       {step < 3 && <div className="space-y-4 pb-6">
         <header className="workspace-page-header">
           <h1>{step === 0 ? "Choose a check category" : step === 1 ? "Choose a bank" : "Choose a design"}</h1>
-          {step > 0 && <p>{TEMPLATE_CATEGORIES[type].label}{step === 2 ? " · " + TEMPLATE_BANKS[bank] : ""}</p>}
+          {step > 0 && <p>{TEMPLATE_CATEGORIES[type].label}{step === 2 && usesBankTemplates ? " · " + TEMPLATE_BANKS[bank] : ""}</p>}
         </header>
 
         {step === 0 && <fieldset className="grid gap-2 sm:grid-cols-3">
@@ -90,7 +91,7 @@ export default function NewCheck() {
           })}
         </fieldset>}
 
-        {step === 1 && <label className="block max-w-sm space-y-1 text-sm font-medium">Bank or generic designs
+        {usesBankTemplates && step === 1 && <label className="block max-w-sm space-y-1 text-sm font-medium">Bank or generic designs
           <select value={bank} onChange={event => { setBank(event.target.value as TemplateBank); setDesign(""); }}
             className="block h-10 w-full rounded-md border border-input bg-card px-3">
             {Object.entries(TEMPLATE_BANKS).map(([id, label]) => <option key={id} value={id}>{id === DEFAULT_TEMPLATE_BANK ? "Generic designs (Other Banks)" : label}</option>)}
@@ -121,13 +122,13 @@ export default function NewCheck() {
                   </svg>}
               </label>;
             })}
-          </fieldset> : <p className="rounded-lg border bg-card p-4 text-sm" role="status">No approved designs are available for this bank yet. Go back to choose another bank or generic designs.</p>}
+          </fieldset> : <p className="rounded-lg border bg-card p-4 text-sm" role="status">{usesBankTemplates ? "No approved designs are available for this bank yet. Go back to choose another bank or generic designs." : "No business designs are available yet."}</p>}
         </>}
 
         <div className="flex flex-wrap gap-2">
-          {step > 0 && <Button variant="outline" onClick={() => setStep(step - 1)}><ArrowLeft /> Back</Button>}
-          <Button disabled={step === 2 && !currentTemplate} onClick={() => step === 2 ? continueToForm() : setStep(step + 1)}>
-            {step === 0 ? "Continue to banks" : step === 1 ? "Browse designs" : "Continue to order form"} <ArrowRight />
+          {step > 0 && <Button variant="outline" onClick={() => setStep(step === 2 && !usesBankTemplates ? 0 : step - 1)}><ArrowLeft /> Back</Button>}
+          <Button disabled={step === 2 && !currentTemplate} onClick={() => step === 2 ? continueToForm() : setStep(step === 0 && !usesBankTemplates ? 2 : step + 1)}>
+            {step === 0 && usesBankTemplates ? "Continue to banks" : step < 2 ? "Browse designs" : "Continue to order form"} <ArrowRight />
           </Button>
         </div>
       </div>}

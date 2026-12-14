@@ -2,7 +2,7 @@ import type { CatalogService } from "../lib/catalogClient";
 import type { SavedOrder } from "../lib/checkTypes";
 import { preparePrintPages } from "./desktopPrint";
 import { downloadPdf } from "./browserDownload";
-import type { ApplicationServices, OrderChange } from "./contracts";
+import type { AccountService, ApplicationServices, OrderChange } from "./contracts";
 
 type OrderBridge = {
   migrate(rows: SavedOrder[]): Promise<SavedOrder[]>;
@@ -14,7 +14,7 @@ type OrderBridge = {
   export(id: string): Promise<OrderChange>;
 };
 
-type DesktopWindow = Window & { ganyaOrders?: OrderBridge; ganyaCatalog?: CatalogService; ganyaUpdates?: { check(): Promise<void> } };
+type DesktopWindow = Window & { cheqbukAccount?: AccountService; ganyaOrders?: OrderBridge; ganyaCatalog?: CatalogService; ganyaUpdates?: { check(): Promise<void> } };
 const legacyOrderKey = "check_designer_orders";
 
 export function createDesktopServices(host: DesktopWindow): ApplicationServices | undefined {
@@ -33,13 +33,14 @@ export function createDesktopServices(host: DesktopWindow): ApplicationServices 
       clear: () => bridge.clear(),
     },
     catalog: host.ganyaCatalog,
+    account: host.cheqbukAccount,
     checkForUpdates: host.ganyaUpdates?.check,
     backup: async () => (await bridge.backup()).allowed,
     output: {
       print: (id, document, signal) => preparePrintPages(document, signal, () => bridge.print(id)),
       async exportPdf(id, bytes) {
         const result = await bridge.export(id);
-        if (result.allowed) downloadPdf(bytes, "GANYA-checks.pdf");
+        if (result.allowed) downloadPdf(bytes, "CHEQBUK-checks.pdf");
         return result;
       },
     },

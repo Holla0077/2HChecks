@@ -1,8 +1,10 @@
 const { createServer } = require('node:http');
-const { createHmac, timingSafeEqual } = require('node:crypto');
+const { createHmac, timingSafeEqual, randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { DatabaseSync } = require('node:sqlite');
+const { createLicenseSessions } = require('./license-sessions.cjs');
 const { getPlan } = require('../electron/plans.cjs');
+const { normalizeTicket } = require('../electron/support-client.cjs');
 const { signLicense } = require('../electron/sign-license.cjs');
 
 function authenticate(body, header, secret, now = Date.now()) {
@@ -57,6 +59,22 @@ function createFulfillment({ db, links, privateKey, send, live, now = Date.now }
   };
 }
 
+function createSupportStore(db, now = Date.now) {
+  db.exec('CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, email TEXT NOT NULL, subject TEXT NOT NULL, message TEXT NOT NULL, created_at INTEGER NOT NULL)');
+  const insert = db.prepare('INSERT INTO support_tickets (id, email, subject, message, created_at) VALUES (?, ?, ?, ?, ?)');
+  const attempts = new Map();
+  return (ticket, address) => {
+    const time = now();
+    for (const [key, window] of attempts) if (window.endsAt <= time) attempts.delete(key);
+    const window = attempts.get(address) ?? { count: 0, endsAt: time + 10 * 60 * 1000 };
+    if (window.count >= 5 || (!attempts.has(address) && attempts.size >= 10000)) return null;
+    const id = randomUUID();
+    insert.run(id, ticket.email, ticket.subject, ticket.message, time);
+    attempts.set(address, { count: window.count + 1, endsAt: window.endsAt });
+    return id;
+  };
+}
+
 function main() {
   const required = name => {
     if (!process.env[name]) throw new Error('Missing environment variable ' + name);
@@ -75,20 +93,68 @@ function main() {
   }
   const privateKey = readFileSync(required('CHECKS_ISSUER_KEY'));
   const db = new DatabaseSync(required('FULFILLMENT_DB'));
+  const licenseSessions = createLicenseSessions(db);
+  const signInAttempts = new Map();
+  const acceptSupport = process.env.CHEQBUK_SUPPORT_ENABLED === 'true' ? createSupportStore(db) : null;
   const fulfill = createFulfillment({ db, links, privateKey, live: liveMode === 'true', send: async row => {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'Idempotency-Key': '2hchecks/' + row.session },
       signal: AbortSignal.timeout(10000),
       body: JSON.stringify({
-        from, to: [row.recipient], subject: 'Your GANYA activation license',
-        text: 'Thank you for purchasing GANYA ' + row.plan + '. Open GANYA and select the attached license file at activation. It expires on ' + new Date(row.expires).toISOString() + '.',
-        attachments: [{ filename: 'GANYA-license.2hc', content: row.attachment }],
+        from, to: [row.recipient], subject: 'Your CHEQBUK activation license',
+        text: 'Thank you for purchasing CHEQBUK ' + row.plan + '. Open CHEQBUK, then use Profile to import the attached file or paste its contents as your License ID. It expires on ' + new Date(row.expires).toISOString() + '.',
+        attachments: [{ filename: 'CHEQBUK-license.2hc', content: row.attachment }],
       }),
     });
     if (!response.ok) throw new Error('Resend API failed with HTTP ' + response.status);
   } });
   createServer(async (req, res) => {
+    if (req.method === 'POST' && /^\/license\/(sign-in|status|sign-out)$/.test(req.url || '')) {
+      res.setHeader('Cache-Control', 'no-store');
+      const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '')?.[1];
+      let result;
+      try {
+        if (req.url === '/license/sign-in') {
+          const time = Date.now();
+          for (const [address, limit] of signInAttempts) if (limit.until <= time) signInAttempts.delete(address);
+          const address = req.socket.remoteAddress || 'unknown';
+          const limit = signInAttempts.get(address) ?? { count: 0, until: time + 60_000 };
+          if (limit.count >= 20 || (!signInAttempts.has(address) && signInAttempts.size >= 10000)) { res.writeHead(429).end(); return; }
+          signInAttempts.set(address, { ...limit, count: limit.count + 1 });
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of req) {
+            size += chunk.length;
+            if (size > 12288) { res.writeHead(413).end(); return; }
+            chunks.push(chunk);
+          }
+          let body;
+          try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { res.writeHead(400).end(); return; }
+          result = licenseSessions.signIn(body?.licenseId);
+        } else if (req.url === '/license/status') result = licenseSessions.status(token);
+        else { licenseSessions.signOut(token); res.writeHead(204).end(); return; }
+        if (!result) { res.writeHead(401).end(); return; }
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
+      } catch { res.writeHead(503).end(); }
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/support/tickets' && acceptSupport) {
+      try {
+        let body = '';
+        for await (const chunk of req) {
+          body += chunk;
+          if (Buffer.byteLength(body) > 24 * 1024) { res.writeHead(413).end(); return; }
+        }
+        let ticket;
+        try { ticket = normalizeTicket(JSON.parse(body)); }
+        catch { res.writeHead(400).end(); return; }
+        const id = acceptSupport(ticket, req.socket.remoteAddress || 'unknown');
+        if (!id) { res.writeHead(429).end(); return; }
+        res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id }));
+      } catch { res.writeHead(503).end(); }
+      return;
+    }
     if (req.method !== 'POST' || req.url !== '/stripe/webhook') { res.writeHead(404).end(); return; }
     const chunks = [];
     let size = 0;
@@ -110,4 +176,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { authenticate, createFulfillment };
+module.exports = { authenticate, createFulfillment, createSupportStore };

@@ -68,7 +68,7 @@ export function OrderPdf({ order, onBack }: { order: SavedOrder; onBack?: () => 
       if (!await applyOrderChange(() => output.exportPdf(order.id, ready.bytes))) return;
       toast({ title: "PDF ready to save" });
     } catch (error) {
-      toast({ title: "Could not prepare PDF export", description: "Try again from the GANYA desktop app.", variant: "destructive" });
+      toast({ title: "Could not prepare PDF export", description: "Try again from the CHEQBUK desktop app.", variant: "destructive" });
     } finally {
       setExporting(false);
     }
@@ -81,7 +81,7 @@ export function OrderPdf({ order, onBack }: { order: SavedOrder; onBack?: () => 
     try {
       await applyOrderChange(() => output.print(order.id, ready.document, controller.signal));
     } catch (error) {
-      if (!controller.signal.aborted) toast({ title: "Could not prepare the print job", description: "Try again from the GANYA desktop app.", variant: "destructive" });
+      if (!controller.signal.aborted) toast({ title: "Could not prepare the print job", description: "Try again from the CHEQBUK desktop app.", variant: "destructive" });
     } finally {
       printController.current = null;
       if (!controller.signal.aborted) setPrinting(false);
@@ -100,7 +100,7 @@ export function OrderPdf({ order, onBack }: { order: SavedOrder; onBack?: () => 
         <Button disabled={!output || !ready || editing || printing || exporting} onClick={download} data-testid="button-generate-pdf"><Download />Download PDF</Button>
       </div>
     </header>
-    {!output && <p className="mb-4 text-sm text-muted-foreground">Open this order in GANYA for Windows to print or download it.</p>}
+    {!output && <p className="mb-4 text-sm text-muted-foreground">Open this order in CHEQBUK for Windows to print or download it.</p>}
     {editing ? <Studio template={template} adjustment={{ layout, apply: next => { setLayout(next); setEditing(false); }, cancel: () => setEditing(false) }} /> : error ? <div className="rounded-lg border border-destructive/30 bg-card p-4 text-sm text-destructive" role="alert">Could not prepare the check PDF. {error}</div>
       : ready ? <PdfPreview document={ready.document} /> : <p className="rounded-lg border bg-card p-4 text-sm" role="status">Preparing the check PDF…</p>}
   </div>;

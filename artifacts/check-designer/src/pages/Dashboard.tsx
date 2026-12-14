@@ -1,7 +1,7 @@
 import { applicationServices } from "@/platform/services";
 import { useState } from "react";
-import { useLocation } from "wouter";
-import { PlusCircle, FileText, Clock, Printer, Archive, PencilLine, Trash2, Download, Eye } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { PlusSquare, FileText, ClipboardList, ChevronRight, Printer, Archive, PencilLine, Trash2, Download, Eye } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,10 +9,12 @@ import { getSavedOrders, deleteOrder, type SavedOrder } from "@/lib/checkTypes";
 import { useToast } from "@/hooks/use-toast";
 import { Pencil } from "lucide-react";
 
-export default function Dashboard() {
+export default function Dashboard({ ordersOnly = false, canProcess = true }: { ordersOnly?: boolean; canProcess?: boolean } = {}) {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
-  const [orders, setOrders] = useState<SavedOrder[]>(getSavedOrders());
+  const [savedOrders, setOrders] = useState<SavedOrder[]>(() => canProcess ? getSavedOrders() : []);
+
+  const orders = canProcess ? savedOrders : [];
 
   const handleEdit = (order: SavedOrder) => {
     const type = order.checkData.checkType;
@@ -48,22 +50,20 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="workspace-page">
-      <header className="workspace-page-header dashboard-header">
-        <div>
-          <h1 data-testid="text-dashboard-title">GANYA</h1>
-          <p>Manage your checks and recent orders.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setLocation("/templates")} data-testid="button-browse-templates"><FileText /> Browse templates</Button>
-          <Button onClick={() => setLocation("/new-check")} data-testid="button-new-check"><PlusCircle /> New check order</Button>
-        </div>
+    <div className="workspace-page cheq-dashboard">
+      <header className="workspace-page-header cheq-dashboard-heading">
+        <h1 data-testid="text-dashboard-title">{ordersOnly ? "Orders" : "Dashboard"}</h1>
+        <p>{ordersOnly ? "Review your saved check orders." : "Manage your checks, templates, and recent orders."}</p>
       </header>
+      {!ordersOnly && <div className="cheq-dashboard-actions">
+        <Button onClick={() => setLocation("/new-check")} data-testid="button-new-check"><PlusSquare /> New Check Order</Button>
+        <Button variant="outline" onClick={() => setLocation("/templates")} data-testid="button-browse-templates"><FileText /> Browse Templates</Button>
+      </div>}
 
       {/* Stats */}
-      <div className="dashboard-stats">
+      {!ordersOnly && <div className="dashboard-stats">
         {[
-          { label: "Total Orders", Icon: FileText, value: orders.length },
+          { label: "Total Orders", Icon: ClipboardList, value: orders.length },
           { label: "Drafts", Icon: PencilLine, value: orders.filter(o => o.status === "draft").length },
           { label: "Printed", Icon: Printer, value: orders.filter(o => o.status === "printed").length },
           { label: "Exported", Icon: Archive, value: orders.filter(o => o.status === "exported").length },
@@ -76,21 +76,19 @@ export default function Dashboard() {
             </CardContent>
           </Card>
         ))}
-      </div>
+      </div>}
 
       {/* Recent orders */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <div>
-            <CardTitle className="text-lg">Recent Orders</CardTitle>
-            <CardDescription>Your saved check orders</CardDescription>
-          </div>
-          <Clock className="w-5 h-5 text-muted-foreground" />
+      <Card className="cheq-order-panel">
+        <CardHeader className="cheq-order-header">
+          <CardTitle><ClipboardList /> {ordersOnly ? "All Orders" : "Recent Orders"}</CardTitle>
+          {!ordersOnly && <Link href="/orders">View All Orders <ChevronRight size={18} /></Link>}
         </CardHeader>
+        <CardDescription className="cheq-order-description">Your saved check orders.</CardDescription>
         <CardContent>
           {orders.length === 0 ? (
             <div className="dashboard-empty">
-              <FileText className="size-5 mx-auto mb-2 text-primary" />
+              <FileText className="cheq-empty-icon mx-auto mb-2" />
               <p className="font-medium">No orders yet</p>
               <p className="text-sm mt-1">Create your first check order to get started</p>
               <Button className="mt-4" onClick={() => setLocation("/new-check")} data-testid="button-create-first-order">
@@ -99,7 +97,7 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className="divide-y rounded-lg border">
-              {orders.map((order) => (
+              {(ordersOnly ? orders : orders.slice(0, 5)).map((order) => (
                 <div
                   key={order.id}
                   className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 hover:bg-accent/30 transition-colors"

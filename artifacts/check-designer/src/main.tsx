@@ -12,11 +12,14 @@ async function start() {
   try {
     const services = createDesktopServices(window) ?? createBrowserServices(message => window.confirm(message));
     configureServices(services);
-    if (services.catalog) replaceCatalog(await services.catalog.read());
-    await initializeOrders();
-    root.render(<App />);
+    const account = await services.account?.status();
+    if (!account || account.active) {
+      if (services.catalog) replaceCatalog(await services.catalog.read());
+      await initializeOrders();
+    }
+    root.render(<App initialAccount={account} />);
   } catch {
-    root.render(<main className="workspace-page" role="alert">GANYA could not open its local data. Sign in to the Windows profile that saved the data and restart GANYA.</main>);
+    root.render(<main className="workspace-page" role="alert">CHEQBUK could not open its local data. Sign in to the Windows profile that saved the data and restart CHEQBUK.</main>);
   }
 }
 void start();

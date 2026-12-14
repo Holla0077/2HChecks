@@ -16,8 +16,19 @@ export interface DocumentOutput {
   exportPdf(id: string, bytes: Uint8Array): Promise<OrderChange>;
 }
 
+export type AccountStatus = { active: boolean; expiresAt: number | null; plan: string | null; reason?: "replaced" | "offline" };
+export type SupportTicket = { email: string; subject: string; message: string };
+export interface AccountService {
+  status(): Promise<AccountStatus>;
+  signOut(): Promise<AccountStatus>;
+  activate(token: string): Promise<AccountStatus>;
+  importLicense(): Promise<AccountStatus>;
+  submitTicket(ticket: SupportTicket): Promise<{ id: string }>;
+}
+
 export interface ApplicationServices {
   orders: OrderRepository;
+  account?: AccountService;
   catalog?: CatalogService;
   output?: DocumentOutput;
   checkForUpdates?: () => Promise<void>;

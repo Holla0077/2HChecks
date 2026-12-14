@@ -437,3 +437,65 @@ img.template-design-preview { object-fit: contain; }
   .workspace-local { padding: 4px 0 4px 9px; border-top: 0; border-inline-start: 1px solid #bcc7cc; }
   .workspace-topbar { position: static; }
 }
+
+.workspace-brand-icon { display: block; width: 32px; height: 32px; flex: none; }
+.brand-lockup { display: block; width: min(100%, 270px); object-fit: contain; }
+.brand-lockup-color { object-view-box: inset(29% 24% 26% 2.2%); aspect-ratio: 3.84; }
+
+/* CHEQBUK dashboard and shared navigation */
+.cheq-app { min-height:100dvh; background:#edede7; color:#071e2b; }
+.cheq-app .workspace-shell { flex-direction:row; min-height:calc(100dvh - 74px); }
+.cheq-toolbar { position:sticky; top:0; z-index:35; min-height:74px; display:flex; align-items:center; gap:18px; padding:8px 20px; background:linear-gradient(#f3f2ea,#e4e5db); border-top:4px solid #0b3447; border-bottom:2px solid #224251; }
+.cheq-toolbar-brand { flex:0 1 238px; min-width:90px; border-right:1px solid #94a3ad; padding-right:18px; }
+.cheq-toolbar-logo { display:block; width:100%; max-width:216px; aspect-ratio:3.84; object-fit:contain; object-view-box:inset(29% 24% 26% 2.2%); mix-blend-mode:multiply; }
+.cheq-new-check,.cheq-dashboard-actions button:first-child,.cheq-dashboard .dashboard-empty button { display:inline-flex; align-items:center; justify-content:center; gap:10px; border:1px solid #354b38; border-radius:5px; padding:9px 16px; background:linear-gradient(#596e53,#3d5541); color:white; font-weight:700; box-shadow:inset 0 1px #ffffff45; white-space:nowrap; }
+.cheq-new-check:hover,.cheq-dashboard-actions button:first-child:hover,.cheq-dashboard .dashboard-empty button:hover { background:#344a39; }
+.cheq-toolbar-controls { margin-left:auto; display:flex; align-items:center; gap:8px; min-width:0; }
+.cheq-icon-button { position:relative; min-width:40px; color:#071f2e; }
+.cheq-icon-button svg:first-child { width:22px; height:22px; }
+.cheq-notice-dot { position:absolute; top:6px; right:5px; width:8px; height:8px; border-radius:50%; background:#61765b; border:1px solid white; }
+.cheq-search { position:relative; display:flex; align-items:center; gap:9px; width:clamp(130px,21vw,285px); padding:6px 10px; border:1px solid #617581; border-radius:4px; background:#f7f7f1; }
+.cheq-search svg { flex:none; }
+.cheq-search input { width:100%; min-width:0; outline:none; }
+.cheq-search:focus-within { outline:2px solid #177aaa; outline-offset:2px; }
+.cheq-search-results { position:absolute; top:calc(100% + 5px); left:0; right:0; display:grid; background:white; border:1px solid #8094a0; border-radius:4px; box-shadow:0 6px 16px #071e2b25; }
+.cheq-search-results :is(button,p) { padding:8px 10px; text-align:left; font-size:14px; }
+.cheq-search-results button:is(:hover,:focus-visible) { background:#dceaf1; }
+.cheq-app .workspace-sidebar { flex:0 0 211px; height:calc(100dvh - 74px); top:74px; align-items:stretch; flex-direction:column; flex-wrap:nowrap; padding:24px 9px 12px; overflow:auto; color:white; box-shadow:none; border-right:2px solid #082731; background:radial-gradient(ellipse at 130% 135%,#3c5643 1%,#274142 34%,transparent 52%),linear-gradient(145deg,#243b40,#182b31 71%); }
+.cheq-app .workspace-nav { display:grid; gap:7px; }
+.cheq-app .workspace-link { justify-content:flex-start; min-height:46px; padding:0 11px; font-weight:700; font-size:15px; color:#eff7fa; }
+.cheq-app .workspace-link svg { width:21px; height:21px; margin-right:4px; }
+.cheq-app .workspace-link:hover { background:#395457; border-color:#637978; }
+.cheq-app .workspace-link[aria-current="page"] { background:linear-gradient(#657b5d,#435b47); border-color:#74866c; color:white; }
+.cheq-dashboard .workspace-page-header { border-bottom:1px solid #80939e; padding-bottom:16px; margin-bottom:22px; }
+.cheq-dashboard .workspace-page-header h1 { font-size:clamp(28px,3vw,43px); font-weight:800; color:#071e2b; }
+.cheq-dashboard .workspace-page-header p { font-size:clamp(14px,1.5vw,19px); }
+.cheq-dashboard-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-bottom:25px; }
+.cheq-dashboard-actions button { min-height:56px; font-size:clamp(14px,1.7vw,21px); font-weight:750; }
+.cheq-dashboard-actions button:nth-child(2) { background:linear-gradient(#fafcfd,#dbe3e7); border-color:#506776; }
+.cheq-dashboard-actions svg { width:22px; height:22px; }
+.cheq-dashboard .dashboard-stats { gap:13px; margin-bottom:24px; }
+.cheq-dashboard .dashboard-stat { overflow:hidden; padding:0; border:1px solid #80939e; border-inline-start:5px solid #61765b; background:#f7f7f1; }
+.cheq-dashboard .dashboard-stat .stat-icon { margin:10px 13px 4px; padding:0; background:none; color:#13485f; }
+.cheq-dashboard .dashboard-stat .stat-icon svg { width:25px; height:25px; }
+.cheq-dashboard .dashboard-stat [data-testid] { margin:0 13px 6px; font-size:30px; }
+.cheq-dashboard .dashboard-stat .text-muted-foreground { margin:0; padding:7px 13px; background:#e0e4dc; color:#152c39; font-weight:650; }
+.cheq-order-panel { overflow:hidden; border-color:#78909c; }
+.cheq-order-header { margin:0; display:flex; flex-direction:row; justify-content:space-between; align-items:center; gap:12px; background:linear-gradient(#354c51,#293e44); color:white; }
+.cheq-order-header > *,.cheq-order-header a { display:inline-flex; align-items:center; gap:8px; }
+.cheq-order-header a { text-decoration:underline; text-underline-offset:3px; font-size:14px; }
+.cheq-order-description { padding:8px 16px; margin-bottom:10px; background:#e7ecef; border-bottom:1px solid #c8d3d9; }
+.cheq-dashboard .dashboard-empty { padding:22px 12px; background:#e8e9e1; color:#102835; border:0; }
+.cheq-dashboard .dashboard-empty .font-medium { font-size:25px; font-weight:750; }
+.cheq-empty-icon { width:43px; height:43px; color:#526b7a; }
+.cheq-support-form { max-width:680px; display:grid; gap:12px; padding:16px; border:1px solid #a0afb6; background:white; }
+.cheq-support-form button { justify-self:start; }
+@media (max-width:767px) {
+  .cheq-toolbar { flex-wrap:wrap; gap:8px; padding:7px 9px; }
+  .cheq-toolbar-brand { flex:1 1 115px; padding-right:8px; }
+  .cheq-toolbar-controls { flex:1 1 100%; }
+  .cheq-search { flex:1; width:auto; }
+  .cheq-app .workspace-sidebar { top:0; height:100dvh; z-index:50; }
+  .cheq-app .workspace-shell > button { z-index:45; }
+  .cheq-dashboard-actions button { min-height:44px; white-space:normal; }
+}
